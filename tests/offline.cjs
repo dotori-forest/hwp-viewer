@@ -1,0 +1,25 @@
+// After one visit the viewer reopens and shows a document without a network,
+// and the cache holds the viewer's files only.
+const { chromium } = require("playwright");
+const { serve } = require("./server.cjs");
+const { makeSamples } = require("./samples.cjs");
+function assert(cond, msg) { if (!cond) { console.error("FAIL:", msg); process.exitCode = 1; } else console.log("ok -", msg); }
+
+(async () => {
+  const [samples, server] = await Promise.all([makeSamples(), serve()]);
+  const browser = await chromium.launch();
+  const context = await browser.newContext({ viewport: { width: 390, height: 760 }, permissions: ["clipboard-read", "clipboard-write"] });
+  const page = await context.newPage();
+  await page.goto(server.url);
+  await page.evaluate(async () => { await navigator.serviceWorker.ready; });
+  server.close(); // really offline
+  await page.reload();
+  // The real clipboard, not a stand-in
+  await page.evaluate(text => navigator.clipboard.writeText(text), samples.hwpx.toString("base64"));
+  await page.click("#pasteBtn");
+  await page.waitForSelector(".page svg text", { timeout: 60000 });
+  assert(true, "opens a clipboard document offline");
+  const cached = await page.evaluate(async () => (await (await caches.open("hwp-viewer")).keys()).map(r => r.url));
+  assert(cached.length > 10 && cached.every(url => url.startsWith(server.url)) && !cached.some(url => /\.hwpx?($|\?)/.test(url)), `cache holds ${cached.length} viewer files, no document`);
+  await browser.close();
+})().catch(error => { console.error(error); process.exit(1); });

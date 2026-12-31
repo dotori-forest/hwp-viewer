@@ -1,0 +1,19 @@
+:root { color-scheme: light; font: 16px/1.7 -apple-system, BlinkMacSystemFont, "Segoe UI", "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif; color: #344154; }
+body { margin: 0; background: #fff; letter-spacing: -.025em; }
+.doc { box-sizing: border-box; width: min(100%, 720px); margin: 0 auto; padding: 40px 20px 80px; }
+.home { display: inline-block; margin-bottom: 40px; text-decoration: none; }
+h1 { margin: 0 0 6px; color: #1d2838; font-size: 30px; font-weight: 700; letter-spacing: -.045em; }
+h2 { margin: 32px 0 8px; color: #252b33; font-size: 18px; font-weight: 650; }
+p { margin: 0 0 12px; }
+.meta { color: #758194; font-size: 14px; }
+code { padding: 1px 5px; border-radius: 6px; background: #f2f4f7; font-size: .9em; }
+
+/* guide.html */
+body { word-break: keep-all; overflow-wrap: anywhere; -webkit-text-size-adjust: 100%; }
+a { color: #476eec; }
+li { margin: 8px 0; }
+ol, ul { margin: 0; padding-left: 22px; }
+.url { display: block; padding: 12px 14px; border: 1px solid #e1e5ea; border-radius: 12px; background: #f6f7f9; word-break: break-all; -webkit-user-select: all; user-select: all; }
+.copy { min-height: 44px; margin-top: 8px; padding: 7px 14px; border: 1px solid #263850; border-radius: 12px; background: #263850; color: #fff; font: inherit; font-size: 14px; font-weight: 680; cursor: pointer; }
+.copy:focus-visible { outline: 2px solid #476eec; outline-offset: 2px; }
+.sample { margin: 6px 0; padding: 12px 14px; border: 1px solid #e1e5ea; border-radius: 12px; background: #f6f7f9; font: inherit; white-space: pre-wrap; }

@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <!-- Nothing may be loaded from or sent to another origin. Inline styles are
+       allowed because rhwp's page SVGs carry style attributes. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="description" content="아이폰에서 한글 문서(HWP·HWPX)를 앱 설치 없이 엽니다. 파일은 브라우저 밖으로 전송되지 않습니다.">
+  <title>한글 문서 보기</title>
+  <link rel="icon" href="icons/icon32.png">
+  <link rel="apple-touch-icon" href="icons/icon180.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="src/viewer.css">
+</head>
+<body>
+  <header class="topbar">
+    <img class="brand-icon" src="icons/mark.png" width="36" height="22" alt="한글 문서 보기">
+    <div id="docChip" class="doc-chip" hidden>
+      <span id="docName" class="doc-name"></span>
+      <button type="button" id="closeDocBtn" class="doc-close" aria-label="문서 닫기"><span data-icon="x"></span></button>
+    </div>
+    <div class="spacer"></div>
+    <button type="button" id="openBtn" class="btn" hidden><span data-icon="upload"></span><span class="btn-label">파일 열기</span></button>
+    <input type="file" id="fileInput" hidden>
+  </header>
+
+  <main class="viewer-area">
+    <div id="viewer" class="viewer" tabindex="-1">
+      <div id="empty" class="empty">
+        <div class="drop">
+          <h1>한글 문서를 열어 주세요</h1>
+          <p>HWP·HWPX 파일은 이 기기 안에서만 열리고 어디로도 전송되지 않습니다.</p>
+          <button type="button" id="pasteBtn" class="btn emphasis"><span data-icon="clipboard-paste"></span>복사된 문서 열기</button>
+          <button type="button" id="pickBtn" class="btn"><span data-icon="upload"></span>파일에서 선택</button>
+          <p class="hint">단축어로 왔다면 <b>복사된 문서 열기</b>를 누른 뒤 <b>붙여넣기</b>를 누르세요.</p>
+          <label id="manualPaste" class="manual-paste" hidden>칸을 길게 눌러 붙여넣으세요<textarea id="manualText" rows="2" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea></label>
+          <p id="message" class="message" role="alert"></p>
+        </div>
+        <nav class="links"><a href="guide.html">아이폰 단축어 만들기</a><a href="privacy.html">개인정보처리방침</a></nav>
+      </div>
+      <div id="pages" class="pages"></div>
+    </div>
+    <div id="viewerTools" class="viewer-tools" role="group" aria-label="쪽과 확대" hidden>
+      <span id="pageLabel" class="tool-label" aria-label="현재 쪽"></span>
+      <span class="tool-divider"></span>
+      <button type="button" id="zoomOut" class="tool-btn" aria-label="축소"><span data-icon="minus"></span></button>
+      <span id="zoomLabel" class="tool-label"></span>
+      <button type="button" id="zoomIn" class="tool-btn" aria-label="확대"><span data-icon="plus"></span></button>
+    </div>
+  </main>
+
+  <dialog id="password-dialog" class="sheet-dialog password-dialog" aria-labelledby="password-title" aria-describedby="password-description password-error">
+    <form id="password-form" method="dialog">
+      <h2 id="password-title">암호가 걸린 문서입니다</h2>
+      <p id="password-description"></p>
+      <label class="password-field"><span class="sr-only">비밀번호</span><input type="password" id="password-input" placeholder="비밀번호" autocomplete="off" spellcheck="false"></label>
+      <p id="password-error" class="password-error" role="alert" hidden>비밀번호가 맞지 않습니다. 다시 입력해 주세요.</p>
+      <div class="confirmation-actions"><button id="password-cancel" type="button">취소</button><button id="password-submit" type="submit" disabled>열기</button></div>
+    </form>
+  </dialog>
+
+  <div id="busy" class="busy" hidden><div class="busy-card" role="status"><p id="busyText"></p><div class="bar"><span id="busyBar"></span></div></div></div>
+  <div id="toast" class="toast" role="status" hidden></div>
+
+  <script type="module" src="src/viewer.js"></script>
+</body>
+</html>

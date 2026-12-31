@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Builds the GitHub Pages version into dist/site.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+out=dist/site
+rm -rf "$out"
+mkdir -p "$out"
+cp index.html guide.html privacy.html manifest.webmanifest sw.js LICENSE THIRD_PARTY_NOTICES.txt "$out/"
+cp -r icons fonts vendor src "$out/"
+
+# Cache busting: every address gets a ?v= made from the content, so a new page
+# never mixes with old scripts, and the 23MB engine is downloaded again only
+# when the engine itself changes.
+hash() { cat "$@" | sha256sum | cut -c1-10; }
+engine="$(hash vendor/rhwp/rhwp.js vendor/rhwp/rhwp_bg.wasm)"
+fonts="$(hash fonts/*.woff2)"
+app="$(hash src/*.js src/*.css vendor/lucide/icons.js vendor/rhwp/rhwp.js fonts/*.woff2)"
+sed -i -E "s#(vendor/rhwp/rhwp(\.js|_bg\.wasm))\"#\1?v=$engine\"#g" "$out/src/hwpDocument.js"
+sed -i -E "s#(from \"\.{1,2}/[^\"?]+\.js)\"#\1?v=$app\"#g" "$out"/src/*.js
+sed -i -E "s#(nanum-myeongjo[a-z-]*\.woff2)\"#\1?v=$fonts\"#g" "$out/src/viewer.css"
+sed -i -E "s#(href|src)=\"(src/[^\"?]+\.(css|js))\"#\1=\"\2?v=$app\"#g" "$out"/*.html
+
+# The service worker keeps exactly these files on the device.
+assets=()
+for f in src/*.js src/*.css vendor/lucide/icons.js; do assets+=("\"$f?v=$app\""); done
+for f in fonts/*.woff2; do assets+=("\"$f?v=$fonts\""); done
+for f in icons/*.png manifest.webmanifest; do assets+=("\"$f\""); done
+assets+=("\"vendor/rhwp/rhwp.js?v=$engine\"" "\"vendor/rhwp/rhwp_bg.wasm?v=$engine\"")
+list="$(IFS=,; echo "${assets[*]}")"
+sed -i "s#^const ASSETS = \[\];.*#const ASSETS = [$list];#" "$out/sw.js"
+grep -q 'rhwp_bg.wasm?v=' "$out/sw.js"
+grep -q "WASM_SIZE = $(wc -c < vendor/rhwp/rhwp_bg.wasm | tr -d ' ');" "$out/src/hwpDocument.js"
+
+touch "$out/.nojekyll"
+echo "$out ($(du -sh "$out" | cut -f1))"

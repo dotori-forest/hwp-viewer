@@ -1,0 +1,124 @@
+// Loads the rhwp engine (Rust + WebAssembly) and opens HWP/HWPX documents.
+// Protected files call askPassword({ name, retry }) -> Promise<string | null>.
+export class DocumentError extends Error {}
+
+// Bytes of vendor/rhwp/rhwp_bg.wasm before compression, for the progress bar.
+const WASM_SIZE = 23110262;
+
+// rhwp measures text through this hook to place every line, so it must exist
+// before the engine starts.
+const ctx = document.createElement("canvas").getContext("2d");
+let lastFont = "";
+globalThis.measureTextWidth = (font, text) => {
+  if (font !== lastFont) { ctx.font = font; lastFont = font; }
+  return ctx.measureText(text).width;
+};
+
+let engine = null;
+let progress = 0;
+let onProgress = () => {};
+const setProgress = value => { progress = value; onProgress(value); };
+
+// Starts the download once; a failed attempt can be retried.
+export function loadEngine() {
+  engine ??= (async () => {
+    const [rhwp, response] = await Promise.all([
+      import("../vendor/rhwp/rhwp.js"),
+      fetch(new URL("../vendor/rhwp/rhwp_bg.wasm", import.meta.url)),
+    ]);
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    let received = 0;
+    const counted = response.body.pipeThrough(new TransformStream({
+      transform(chunk, controller) {
+        received += chunk.byteLength;
+        setProgress(Math.min(1, received / WASM_SIZE));
+        controller.enqueue(chunk);
+      },
+    }));
+    // Line breaks depend on glyph widths, so the bundled font has to be ready too.
+    const fonts = [400, 700].map(weight => document.fonts.load(`${weight} 16px "Nanum Myeongjo"`, "가"));
+    await rhwp.default({ module_or_path: new Response(counted, { headers: { "content-type": "application/wasm" } }) });
+    await Promise.allSettled(fonts);
+    return rhwp;
+  })().catch(error => {
+    engine = null;
+    throw error;
+  });
+  return engine;
+}
+
+export function watchProgress(callback) {
+  onProgress = callback;
+  callback(progress);
+}
+
+// A complete ZIP (HWPX) ends with an "end of central directory" record, within
+// its last 64KB. Without one the file was cut off on the way here.
+function isCutOffZip(bytes) {
+  if (bytes[0] !== 0x50 || bytes[1] !== 0x4b) return false;
+  for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 65557); i--) {
+    if (bytes[i] === 0x50 && bytes[i + 1] === 0x4b && bytes[i + 2] === 5 && bytes[i + 3] === 6) return false;
+  }
+  return true;
+}
+
+const DAMAGED = "문서가 손상되었거나 중간에 잘렸습니다. 단축어로 열었다면 문서를 ‘파일에 저장’한 뒤 ‘파일에서 선택’으로 열어 주세요.";
+
+const messageOf = error => String(error?.message ?? error);
+
+export async function openHwp(bytes, name, askPassword) {
+  let rhwp;
+  try {
+    rhwp = await loadEngine();
+  } catch (error) {
+    throw new DocumentError("한글 문서 엔진을 불러오지 못했습니다. 인터넷 연결을 확인하고 다시 시도해 주세요. iOS 16.4 이상이 필요합니다.", { cause: error });
+  }
+  let doc;
+  try {
+    doc = new rhwp.HwpDocument(bytes);
+  } catch (error) {
+    const text = messageOf(error);
+    if (isCutOffZip(bytes)) throw new DocumentError(DAMAGED, { cause: error });
+    if (text.includes("UNSUPPORTED_FILE_FORMAT")) {
+      throw new DocumentError("한글 문서가 아닙니다. HWP 또는 HWPX 파일을 열어 주세요.", { cause: error });
+    }
+    if (!/암호|비밀번호|password|encrypt/i.test(text)) {
+      throw new DocumentError(`${DAMAGED} 그래도 안 되면 지원하지 않는 형식일 수 있습니다.`, { cause: error });
+    }
+    doc = await openWithPassword(rhwp, bytes, name, askPassword);
+    if (!doc) return null;
+  }
+  try {
+    const pageCount = doc.pageCount();
+    if (!pageCount) throw new Error("no pages");
+    const sizes = Array.from({ length: pageCount }, (_, i) => {
+      const { width, height } = JSON.parse(doc.getPageInfo(i));
+      return { width, height };
+    });
+    return {
+      name,
+      pageCount,
+      pageSize: i => sizes[i],
+      renderSvg: i => doc.renderPageSvg(i),
+      destroy: () => doc.free(),
+    };
+  } catch (error) {
+    doc.free();
+    throw new DocumentError("한글 문서의 쪽을 그릴 수 없습니다.", { cause: error });
+  }
+}
+
+// Resolves to null when the user cancels.
+async function openWithPassword(rhwp, bytes, name, askPassword) {
+  for (let retry = false; ; retry = true) {
+    const password = await askPassword({ name, retry });
+    if (password === null) return null;
+    try {
+      return rhwp.HwpDocument.openWithPassword(bytes, password);
+    } catch (error) {
+      if (!messageOf(error).includes("비밀번호가 일치하지 않")) {
+        throw new DocumentError("암호가 걸린 한글 문서를 열 수 없습니다. 지원하지 않는 암호화 방식일 수 있습니다.", { cause: error });
+      }
+    }
+  }
+}
