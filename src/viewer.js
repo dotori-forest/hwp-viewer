@@ -74,6 +74,10 @@ async function openText(text) {
   if (!text.trim()) return say("복사된 문서가 없습니다. 공유 메뉴에서 단축어를 먼저 실행해 주세요.");
   const payload = decodePayload(text);
   if (!payload) return say("복사된 내용이 한글 문서가 아니거나 일부가 잘렸습니다. 단축어를 다시 실행하거나 파일에서 선택해 주세요.");
+  await openPayload(payload);
+}
+
+async function openPayload(payload) {
   const fallback = payload.bytes[0] === 0x50 ? "문서.hwpx" : "문서.hwp"; // HWPX is a ZIP ("PK")
   await open(payload.bytes, payload.name || fallback);
 }
@@ -207,15 +211,26 @@ document.addEventListener("drop", event => {
   openFile(event.dataTransfer.files[0]);
 });
 
-// An older shortcut put the document in the address (#d=…). That stays in the
-// browsing history, so it is wiped and the clipboard is used instead.
-function dropAddressPayload() {
+// Optional automatic opening: the shortcut puts the document in the address as
+// #d=<Base64>. and nothing has to be tapped. The part after # is not sent to the
+// server, but it can stay in the browsing history, so it is wiped at once. The
+// closing "." shows that the address was not cut off on the way.
+function openAddress() {
   if (!location.hash.startsWith("#d=")) return;
+  let text = location.hash.slice(3);
   history.replaceState(null, "", location.pathname);
-  say("주소에 담긴 문서는 방문 기록에 남을 수 있어 열지 않습니다. ‘복사된 문서 열기’를 눌러 주세요.");
+  if (opening) return say("다른 문서를 여는 중입니다. 끝난 뒤 다시 시도해 주세요.");
+  try { text = decodeURIComponent(text); } catch { /* cut inside a %XX, or not a document: reported below */ }
+  const whole = text.endsWith(".");
+  const payload = whole ? decodePayload(text.slice(0, -1)) : null;
+  if (payload) return openPayload(payload);
+  if (current) closeDocument(); // so the buttons named in the message are on screen
+  say(whole
+    ? "주소에 담긴 내용이 한글 문서가 아닙니다. 단축어의 URL 열기 설정을 확인하거나 ‘파일에서 선택’으로 열어 주세요."
+    : "문서가 커서 주소가 중간에 잘렸습니다. ‘복사된 문서 열기’를 누르거나 ‘파일에서 선택’으로 열어 주세요.");
 }
-addEventListener("hashchange", dropAddressPayload);
-dropAddressPayload();
+addEventListener("hashchange", openAddress);
+openAddress();
 
 loadEngine().catch(error => console.warn("engine", error)); // start early; opening retries
 navigator.serviceWorker?.register("sw.js").catch(error => console.warn("sw", error));

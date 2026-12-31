@@ -121,9 +121,41 @@ function assert(cond, msg) { if (!cond) { console.error("FAIL:", msg); process.e
   assert(true, "manual paste works when the button is refused");
   await close();
 
-  await page.evaluate(() => { location.hash = "#d=AAAA."; });
-  await page.waitForFunction(() => document.getElementById("message").textContent.includes("방문 기록"));
-  assert(page.url() === server.url, "a document in the address is wiped");
+  // Automatic opening from the address (#d=<Base64>.)
+  const address = async (payload, fresh) => {
+    await page.evaluate(() => { document.getElementById("message").textContent = ""; }); // else the last one could match
+    if (fresh) { await page.goto("about:blank"); await page.goto(`${server.url}#d=${payload}`); }
+    else await page.evaluate(h => { location.hash = h; }, `#d=${payload}`);
+  };
+  const wiped = () => page.url() === server.url;
+  for (const ext of ["hwp", "hwpx"]) {
+    const base64 = samples[ext].toString("base64");
+    await address(`${base64}.`, true);
+    await opened(`문서.${ext}`);
+    assert(wiped(), `${ext}: opens from the address on loading, address wiped`);
+    await address(`${encodeURIComponent(base64)}.`); // over the open document
+    await page.waitForFunction(() => !document.getElementById("busy").hidden);
+    await opened(`문서.${ext}`);
+    assert(wiped() && /[+/=]/.test(base64), `${ext}: percent-encoded address opens in an open tab`);
+  }
+  const refused = async (payload, text, label, fresh) => {
+    await address(payload, fresh);
+    await page.waitForFunction(t => document.getElementById("message").textContent.includes(t), text);
+    assert(wiped() && await page.isVisible("#pasteBtn") && await page.isVisible("#pickBtn"), `address: ${label}`);
+  };
+  const whole = samples.hwp.toString("base64");
+  await refused(whole.slice(0, whole.length >> 1), "중간에 잘렸습니다", "cut-off one closes the open document and offers the buttons");
+  await refused(whole, "중간에 잘렸습니다", "missing full stop, on loading", true);
+  await refused("abc%2", "중간에 잘렸습니다", "cut inside a percent code");
+  await refused("안녕하세요.", "한글 문서가 아닙니다", "ordinary text");
+  await refused("%E0%A4%A.", "한글 문서가 아닙니다", "broken percent code");
+  await refused(`${Buffer.from("이것은 한글 문서가 아닌 텍스트입니다").toString("base64")}.`, "한글 문서가 아닙니다", "other data");
+  await address(`${samples.lockedHwp.toString("base64")}.`, true);
+  await page.fill("#password-input", "test1234");
+  await page.keyboard.press("Enter");
+  await opened("문서.hwp");
+  assert(wiped(), "address: locked document asks for its password");
+  await close();
 
   if (process.env.REAL) {
     for (const file of fs.readdirSync(process.env.REAL).filter(f => /\.hwpx?$/.test(f) && !f.startsWith("locked"))) {
@@ -151,6 +183,8 @@ function assert(cond, msg) { if (!cond) { console.error("FAIL:", msg); process.e
   assert(errors.length === 0, `no console errors ${errors.join(" | ")}`);
   // Last: taking a screenshot injects a style the guide page rightly refuses.
   await page.goto(`${server.url}guide.html`);
+  assert(await page.textContent("#autoUrl") === `${server.url}#d=[Base64로 인코딩됨].`, "guide shows the automatic address");
+  await page.evaluate(() => document.getElementById("auto").scrollIntoView());
   await shot("guide");
   await browser.close();
   server.close();
