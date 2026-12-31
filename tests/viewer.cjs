@@ -1,5 +1,6 @@
 // Opens HWP and HWPX on an iPhone-sized screen in every way the page offers.
 // --webkit runs the same checks in WebKit, the engine family of iPhone Safari.
+// SITE_URL=<address> checks a deployed site instead of dist/site.
 // SHOTS=<dir> also saves screenshots. REAL=<dir> also opens every document there.
 const fs = require("fs");
 const path = require("path");
@@ -12,7 +13,7 @@ const engine = useWebkit ? "webkit" : "chromium";
 function assert(cond, msg) { if (!cond) { console.error("FAIL:", msg); process.exitCode = 1; } else console.log(`ok - ${engine}: ${msg}`); }
 
 (async () => {
-  const [samples, server] = await Promise.all([makeSamples(), serve()]);
+  const [samples, server] = await Promise.all([makeSamples(), process.env.SITE_URL ? { url: process.env.SITE_URL, close() {} } : serve()]);
   const browser = await (useWebkit ? webkit : chromium).launch();
   const { defaultBrowserType, ...phone } = devices["iPhone 15"];
   const context = await browser.newContext(phone);
