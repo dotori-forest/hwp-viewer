@@ -69,6 +69,7 @@ button:disabled { opacity: .55; cursor: default; }
 .drop .btn { min-height: 48px; font-size: 16px; }
 .drop .hint { margin-top: 4px; color: #6a7480; font-size: 13px; line-height: 1.6; }
 .drop .message { color: #c94141; }
+.drop .message.info { color: #2b5bd7; }
 .drop .message:empty { display: none; }
 .viewer.dragging .drop { border-color: var(--blue); background: var(--blue-soft); }
 .manual-paste { display: grid; gap: 6px; color: #344255; font-size: 13px; font-weight: 600; }

@@ -3,7 +3,6 @@ import { decodePayload } from "./clipboardPayload.js";
 import { DocumentError, loadEngine, openHwp, watchProgress } from "./hwpDocument.js";
 import { createPasswordDialog } from "./passwordDialog.js";
 import { safeSvg } from "./safeSvg.js";
-import { isWholeFile } from "./wholeFile.js";
 
 const $ = id => document.getElementById(id);
 const viewer = $("viewer");
@@ -22,8 +21,9 @@ let opening = false;
 // ---------- messages ----------
 let toastTimer = 0;
 // On the start screen a message stays in the card; over a document it is a toast.
-function say(text) {
+function say(text, isError = true) {
   $("message").textContent = current ? "" : text;
+  $("message").classList.toggle("info", !isError);
   $("toast").textContent = text;
   $("toast").hidden = !current || !text;
   clearTimeout(toastTimer);
@@ -75,10 +75,6 @@ async function openText(text) {
   if (!text.trim()) return say("복사된 문서가 없습니다. 공유 메뉴에서 단축어를 먼저 실행해 주세요.");
   const payload = decodePayload(text);
   if (!payload) return say("복사된 내용이 한글 문서가 아니거나 일부가 잘렸습니다. 단축어를 다시 실행하거나 파일에서 선택해 주세요.");
-  await openPayload(payload);
-}
-
-async function openPayload(payload) {
   const fallback = payload.bytes[0] === 0x50 ? "문서.hwpx" : "문서.hwp"; // HWPX is a ZIP ("PK")
   await open(payload.bytes, payload.name || fallback);
 }
@@ -212,38 +208,18 @@ document.addEventListener("drop", event => {
   openFile(event.dataTransfer.files[0]);
 });
 
-// Optional automatic opening: the shortcut puts the document in the address as
-// #d=<Base64>&end (or a closing ".") and nothing has to be tapped. The part after
-// # is not sent to the server, but it can stay in the browsing history, so it is
-// wiped at once. The end mark shows that the address was not cut off on the way.
-// iOS may drop a closing "." itself, so without a mark the document is still
-// opened when its own structure proves it complete.
-function openAddress() {
+// A shortcut may still put the document in the address (#d=…), which once opened it
+// automatically. An iPhone passed on only 203 characters, and the address can stay
+// in the browsing history, so it is wiped and the clipboard is used instead.
+function dropAddressPayload() {
   if (!location.hash.startsWith("#d=")) return;
-  const arrived = location.hash.slice(3);
   history.replaceState(null, "", location.pathname);
-  if (opening) return say("다른 문서를 여는 중입니다. 끝난 뒤 다시 시도해 주세요.");
-  let text = arrived;
-  try { text = decodeURIComponent(arrived); } catch { /* cut inside a %XX, or not a document: reported below */ }
-  text = text.trim();
-  const body = text.replace(/(\.|&end)$/, "");
-  const marked = body !== text;
-  const payload = decodePayload(body);
-  if (payload && (marked || isWholeFile(payload.bytes))) return openPayload(payload);
-  if (current) closeDocument(); // so the buttons named in the message are on screen
-  const count = `${arrived.length.toLocaleString("ko-KR")}자 도착, 마지막 글자: ${kindOf(arrived.at(-1))}`;
-  say(marked
-    ? `주소에 담긴 내용이 한글 문서가 아닙니다(${count}). 단축어의 텍스트 동작을 확인하거나 ‘파일에서 선택’으로 열어 주세요.`
-    : `주소가 중간에 잘렸습니다(${count}). ‘복사된 문서 열기’를 누르거나 ‘파일에서 선택’으로 열어 주세요.`);
+  if (opening) return;
+  if (current) closeDocument(); // so the button named in the message is on screen
+  say("‘복사된 문서 열기’를 눌러 주세요. 단축어의 URL 열기에는 뷰어 주소만 넣으면 됩니다.", false);
 }
-// Describes a character without showing what the document contains.
-function kindOf(char = "") {
-  if (/[A-Za-z]/.test(char)) return "영문";
-  if (/[0-9]/.test(char)) return "숫자";
-  return /[+/=%.&]/.test(char) ? `기호 ${char}` : char ? "그 밖의 문자" : "없음";
-}
-addEventListener("hashchange", openAddress);
-openAddress();
+addEventListener("hashchange", dropAddressPayload);
+dropAddressPayload();
 
 loadEngine().catch(error => console.warn("engine", error)); // start early; opening retries
 navigator.serviceWorker?.register("sw.js").catch(error => console.warn("sw", error));
