@@ -22,7 +22,7 @@
       <button type="button" id="closeDocBtn" class="doc-close" aria-label="문서 닫기"><span data-icon="x"></span></button>
     </div>
     <div class="spacer"></div>
-    <button type="button" id="openBtn" class="btn" hidden><span data-icon="upload"></span><span class="btn-label">파일 열기</span></button>
+    <button type="button" id="openBtn" class="open-btn" aria-label="파일 열기" title="파일 열기" hidden><span data-icon="folder-open"></span></button>
     <input type="file" id="fileInput" hidden>
   </header>
 
@@ -33,7 +33,7 @@
           <h1>한글 문서를 열어 주세요</h1>
           <p>HWP·HWPX 파일은 이 기기 안에서만 열리고 어디로도 전송되지 않습니다.</p>
           <button type="button" id="pasteBtn" class="btn emphasis"><span data-icon="clipboard-paste"></span>복사된 문서 열기</button>
-          <button type="button" id="pickBtn" class="btn"><span data-icon="upload"></span>파일에서 선택</button>
+          <button type="button" id="pickBtn" class="btn"><span data-icon="folder-open"></span>파일에서 선택</button>
           <p class="hint">단축어로 왔다면 <b>복사된 문서 열기</b>를 누른 뒤 <b>붙여넣기</b>를 누르세요.</p>
           <label id="manualPaste" class="manual-paste" hidden>칸을 길게 눌러 붙여넣으세요<textarea id="manualText" rows="2" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea></label>
           <p id="message" class="message" role="alert"></p>

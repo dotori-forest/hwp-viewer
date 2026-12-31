@@ -53,6 +53,11 @@ button:disabled { opacity: .55; cursor: default; }
 .doc-chip { display: flex; align-items: center; gap: 2px; min-width: 0; padding: 0 2px 0 6px; }
 .doc-name { min-width: 0; overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; }
 .doc-close { display: grid; flex: none; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 13px; background: transparent; color: var(--muted); }
+/* Icon only. The negative margins keep the 44px touch area from pushing the icon
+   inwards or the bar taller; the thinner stroke matches the smaller x beside it. */
+.open-btn { display: grid; flex: none; place-items: center; width: 44px; height: 44px; margin: -3px -10px -3px 0; padding: 0; border: 0; border-radius: 13px; background: transparent; color: var(--muted); -webkit-tap-highlight-color: transparent; }
+.open-btn .icon { width: 20px; height: 20px; stroke-width: 1.44; }
+.open-btn:active { background: var(--neutral); }
 
 .viewer-area { position: relative; flex: 1; display: flex; min-height: 0; }
 .viewer { position: relative; flex: 1; min-width: 0; overflow: auto; background: var(--canvas); outline: none; }
@@ -132,6 +137,7 @@ button:disabled { opacity: .55; cursor: default; }
   .btn:hover:not(:disabled) { background: var(--neutral-hover); }
   .btn.emphasis:hover:not(:disabled) { background: var(--navy-hover); }
   .doc-close:hover { background: var(--neutral-hover); color: var(--ink); }
+  .open-btn:hover { color: var(--ink); }
   .tool-btn:hover:not(:disabled) { background: rgba(255, 255, 255, .16); }
 }
 @media (pointer: coarse) {
@@ -140,8 +146,6 @@ button:disabled { opacity: .55; cursor: default; }
 @media (max-width: 720px) {
   .topbar { gap: 6px; min-height: 52px; padding: calc(4px + env(safe-area-inset-top)) 12px 4px; }
   .brand-icon { width: 30px; height: 18px; margin-right: 2px; }
-  #openBtn { width: 44px; height: 44px; padding: 0; }
-  #openBtn .btn-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); }
   .empty { padding: 20px 16px; }
   .drop { padding: 32px 22px 24px; }
   .pages { gap: 12px; padding: 10px 8px calc(76px + env(safe-area-inset-bottom)); }

@@ -50,6 +50,8 @@ function assert(cond, msg) { if (!cond) { console.error("FAIL:", msg); process.e
     const first = await page.locator(".page").first().evaluate(el => ({ text: el.textContent.replace(/\s/g, ""), ratio: el.offsetHeight / el.offsetWidth }));
     assert(first.text.includes("홍길동") && Math.abs(first.ratio - 297 / 210) < 0.02, `${ext}: chosen file is drawn on A4 pages`);
     await shot(ext);
+    const button = await page.evaluate(() => { const b = document.getElementById("openBtn"), s = getComputedStyle(b), r = b.getBoundingClientRect(); return { size: Math.min(r.width, r.height), inside: r.right <= innerWidth, plain: s.borderTopWidth === "0px" && s.backgroundColor === "rgba(0, 0, 0, 0)" && s.boxShadow === "none", icon: b.querySelector("svg")?.dataset.lucide, text: b.textContent.trim(), label: b.ariaLabel }; });
+    assert(button.size >= 44 && button.inside && button.plain && button.icon === "folder-open" && !button.text && button.label === "파일 열기", `${ext}: open button is a bare icon with a 44px touch area`);
     await close();
 
     await paste(samples[ext].toString("base64"));
