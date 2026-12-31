@@ -14,8 +14,8 @@ const { chromium } = require("playwright");
     await page.evaluate(px => {
       document.body.style.cssText = `width:${px}px;height:${px}px;display:grid;place-items:center;background:#fff`;
       const svg = document.getElementById("mark");
-      svg.setAttribute("width", px);
-      svg.setAttribute("height", px * 0.58);
+      svg.setAttribute("height", px * 0.54); // the width follows from the viewBox
+      svg.setAttribute("width", px * 0.54 * svg.viewBox.baseVal.width / 100);
     }, size);
     await page.screenshot({ path: path.join(icons, `icon${size}.png`), clip: { x: 0, y: 0, width: size, height: size } });
   }

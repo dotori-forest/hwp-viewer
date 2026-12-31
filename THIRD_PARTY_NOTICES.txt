@@ -17,7 +17,11 @@ Third-party notices
 3. 나눔명조 (fonts/nanum-myeongjo*.woff2)
    라이선스: SIL Open Font License 1.1
 
-4. PDF 문서 서명 / gakin (src/viewer.css, src/wordmark.css, src/page.css, src/passwordDialog.js)
+4. Do Hyeon (scripts/icon.html, icons/*.png)
+   라이선스: SIL Open Font License 1.1 · Copyright 2018 The Do Hyeon Project Authors
+   글꼴 파일은 포함하지 않고, 마크의 ㅎ 윤곽선만 그림으로 썼습니다.
+
+5. PDF 문서 서명 / gakin (src/viewer.css, src/wordmark.css, src/page.css, src/passwordDialog.js)
    라이선스: MIT · https://github.com/dotori-forest/gakin
    디자인 토큰과 대화상자 코드를 가져왔습니다.
 

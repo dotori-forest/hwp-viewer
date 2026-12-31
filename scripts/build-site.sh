@@ -20,6 +20,12 @@ sed -i -E "s#(from \"\.{1,2}/[^\"?]+\.js)\"#\1?v=$app\"#g" "$out"/src/*.js
 sed -i -E "s#(nanum-myeongjo[a-z-]*\.woff2)\"#\1?v=$fonts\"#g" "$out/src/viewer.css"
 sed -i -E "s#(href|src)=\"(src/[^\"?]+\.(css|js))\"#\1=\"\2?v=$app\"#g" "$out"/*.html
 
+# Icons too, or a device that has opened the viewer would keep the old ones.
+icons="$(hash icons/*.png)"
+sed -i -E "s#(icons/[a-z0-9]+\.png)\"#\1?v=$icons\"#g" "$out"/*.html "$out/manifest.webmanifest"
+manifest="$(hash "$out/manifest.webmanifest")"
+sed -i "s#\"manifest.webmanifest\"#\"manifest.webmanifest?v=$manifest\"#" "$out/index.html"
+
 # Shown at the bottom of the start screen.
 version="$(sed -nE 's/^  "version": "([0-9.]+)",$/\1/p' package.json)"
 sed -i "s#버전 <span>개발용</span>#버전 <span>$version</span>#" "$out/index.html"
@@ -29,7 +35,8 @@ grep -q "버전 <span>[0-9]" "$out/index.html"
 assets=()
 for f in src/*.js src/*.css vendor/lucide/icons.js; do assets+=("\"$f?v=$app\""); done
 for f in fonts/*.woff2; do assets+=("\"$f?v=$fonts\""); done
-for f in icons/*.png manifest.webmanifest; do assets+=("\"$f\""); done
+for f in icons/*.png; do assets+=("\"$f?v=$icons\""); done
+assets+=("\"manifest.webmanifest?v=$manifest\"")
 assets+=("\"vendor/rhwp/rhwp.js?v=$engine\"" "\"vendor/rhwp/rhwp_bg.wasm?v=$engine\"")
 list="$(IFS=,; echo "${assets[*]}")"
 sed -i "s#^const ASSETS = \[\];.*#const ASSETS = [$list];#" "$out/sw.js"

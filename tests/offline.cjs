@@ -21,5 +21,6 @@ function assert(cond, msg) { if (!cond) { console.error("FAIL:", msg); process.e
   assert(true, "opens a clipboard document offline");
   const cached = await page.evaluate(async () => (await (await caches.open("hwp-viewer")).keys()).map(r => r.url));
   assert(cached.length > 10 && cached.every(url => url.startsWith(server.url)) && !cached.some(url => /\.hwpx?($|\?)/.test(url)), `cache holds ${cached.length} viewer files, no document`);
+  assert(cached.every(url => /\?v=[0-9a-f]{10}$/.test(url) || /(\/|\.html)$/.test(url)), "every cached file has a content version, so updates replace it");
   await browser.close();
 })().catch(error => { console.error(error); process.exit(1); });
