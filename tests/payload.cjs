@@ -21,6 +21,17 @@ const { pathToFileURL } = require("url");
   for (const bad of ["", "안녕하세요 그냥 텍스트입니다 아무 내용", "https://example.com/abcdefg", text.slice(0, 101)]) assert.equal(decodePayload(bad), null);
   console.log("ok - names, line breaks, data: prefix and bad text");
 
+  // Every cut of a document must be noticed; the whole one must pass.
+  const { isWholeFile } = await import(pathToFileURL(path.join(__dirname, "../src/wholeFile.js")).href);
+  const samples = await require("./samples.cjs").makeSamples();
+  const files = Object.entries(samples).filter(([, value]) => Buffer.isBuffer(value));
+  if (process.env.REAL) for (const f of require("fs").readdirSync(process.env.REAL)) if (/\.hwpx?$/.test(f)) files.push([f, require("fs").readFileSync(path.join(process.env.REAL, f))]);
+  for (const [label, file] of files) {
+    assert(isWholeFile(file), `${label} is whole`);
+    for (let i = 1; i <= 400; i++) for (const cut of [file.length - i, Math.floor(file.length * i / 401)]) assert(!isWholeFile(file.subarray(0, cut)), `${label} cut at ${cut} of ${file.length}`);
+  }
+  console.log(`ok - ${files.length} documents: whole ones pass, cut ones do not`);
+
   const large = Buffer.alloc(30e6, 7);
   const result = decodePayload(large.toString("base64"));
   assert(Buffer.from(result.bytes).equals(large));

@@ -145,7 +145,18 @@ function assert(cond, msg) { if (!cond) { console.error("FAIL:", msg); process.e
   };
   const whole = samples.hwp.toString("base64");
   await refused(whole.slice(0, whole.length >> 1), "중간에 잘렸습니다", "cut-off one closes the open document and offers the buttons");
-  await refused(whole, "중간에 잘렸습니다", "missing full stop, on loading", true);
+  for (const ext of ["hwp", "hwpx"]) {
+    const base64 = samples[ext].toString("base64");
+    for (const [tail, label] of [["&end", "&end"], ["%2E", "%2E"], ["", "no end mark but a complete document"]]) {
+      await address(base64 + tail, true);
+      await opened(`문서.${ext}`);
+      assert(wiped(), `address: ${ext}: ${label}`);
+    }
+    const cut = base64.slice(0, -40);
+    await refused(cut, `잘렸습니다(${cut.length.toLocaleString("ko-KR")}자 도착, 마지막 글자: `, `${ext}: last 40 characters missing, count shown`, true);
+  }
+  await shot("cut");
+  assert(/^버전 \d+\.\d+\.\d+$/.test((await page.textContent(".version")).trim()), "version is shown");
   await refused("abc%2", "중간에 잘렸습니다", "cut inside a percent code");
   await refused("안녕하세요.", "한글 문서가 아닙니다", "ordinary text");
   await refused("%E0%A4%A.", "한글 문서가 아닙니다", "broken percent code");
@@ -183,7 +194,7 @@ function assert(cond, msg) { if (!cond) { console.error("FAIL:", msg); process.e
   assert(errors.length === 0, `no console errors ${errors.join(" | ")}`);
   // Last: taking a screenshot injects a style the guide page rightly refuses.
   await page.goto(`${server.url}guide.html`);
-  assert(await page.textContent("#autoUrl") === `${server.url}#d=[Base64로 인코딩됨].`, "guide shows the automatic address");
+  assert(await page.textContent("#autoUrl") === `${server.url}#d=[Base64로 인코딩됨]&end`, "guide shows the automatic address");
   await page.evaluate(() => document.getElementById("auto").scrollIntoView());
   await shot("guide");
   await browser.close();

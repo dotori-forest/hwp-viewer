@@ -29,7 +29,8 @@ self.addEventListener("fetch", event => {
     event.respondWith(caches.match(request.url).then(hit => hit ?? fetch(request)));
   } else if (request.mode === "navigate") {
     const { origin, pathname } = new URL(request.url);
-    event.respondWith(fetch(request).catch(async () =>
+    // "no-cache" asks the server first, so a new version shows on the next visit.
+    event.respondWith(fetch(request.url, { cache: "no-cache" }).catch(async () =>
       (await caches.match(origin + pathname)) ?? (await caches.match(absolute("./"))) ?? Response.error()));
   }
 });

@@ -21,10 +21,10 @@ ihwp:파일이름
 <Base64>
 ```
 
-선택 기능으로, 주소에 문서를 담으면 누르지 않아도 바로 열립니다. 끝의 마침표가 없으면 주소가 잘린 것으로 보고 열지 않습니다. PC의 Chromium과 WebKit에서는 약 1.5MB 문서까지 열렸고, 더 크면 브라우저가 주소를 막습니다. 아이폰의 한계는 다를 수 있습니다.
+시험 기능으로, 주소에 문서를 담으면 누르지 않아도 바로 열립니다. 실제 아이폰에서는 아직 성공을 확인하지 못했습니다. 끝 표시는 `&end`이고 `.`도 받습니다. 끝 표시가 없으면 파일 구조로 온전한지 확인하고(`src/wholeFile.js`), 확실하지 않으면 열지 않습니다. PC의 Chromium과 WebKit에서는 약 1.5MB 문서까지 열렸고, 더 크면 브라우저가 주소를 막습니다. 아이폰의 한계는 다를 수 있습니다.
 
 ```
-https://dotori-forest.github.io/hwp-viewer/#d=<Base64>.
+https://dotori-forest.github.io/hwp-viewer/#d=<Base64>&end
 ```
 
 `#` 뒤는 서버로 가지 않고 뷰어가 읽는 즉시 주소에서 지우지만, Safari 방문 기록에 문서 내용이 남거나 iCloud 동기화로 다른 기기에 넘어갈 수 있습니다. 그래서 기본은 클립보드 방식이고, 업무 문서나 민감한 문서에는 자동 열기를 권하지 않습니다.
@@ -40,6 +40,7 @@ https://dotori-forest.github.io/hwp-viewer/#d=<Base64>.
 | `index.html`, `src/viewer.js`, `src/viewer.css` | 화면: 열기, 쪽 표시, 확대 |
 | `src/hwpDocument.js` | 엔진 불러오기, 문서와 암호 문서 열기 |
 | `src/clipboardPayload.js` | 단축어가 복사한 텍스트 해석 |
+| `src/wholeFile.js` | 끝 표시가 없는 문서가 잘리지 않았는지 구조로 확인 |
 | `src/safeSvg.js` | 문서에서 나온 쪽 그림에서 실행 요소와 외부 참조 제거 |
 | `src/passwordDialog.js` | 비밀번호 입력 창 |
 | `sw.js` | 뷰어 파일을 기기에 보관(문서는 보관하지 않음) |

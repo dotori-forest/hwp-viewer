@@ -20,6 +20,11 @@ sed -i -E "s#(from \"\.{1,2}/[^\"?]+\.js)\"#\1?v=$app\"#g" "$out"/src/*.js
 sed -i -E "s#(nanum-myeongjo[a-z-]*\.woff2)\"#\1?v=$fonts\"#g" "$out/src/viewer.css"
 sed -i -E "s#(href|src)=\"(src/[^\"?]+\.(css|js))\"#\1=\"\2?v=$app\"#g" "$out"/*.html
 
+# Shown at the bottom of the start screen.
+version="$(sed -nE 's/^  "version": "([0-9.]+)",$/\1/p' package.json)"
+sed -i "s#버전 <span>개발용</span>#버전 <span>$version</span>#" "$out/index.html"
+grep -q "버전 <span>[0-9]" "$out/index.html"
+
 # The service worker keeps exactly these files on the device.
 assets=()
 for f in src/*.js src/*.css vendor/lucide/icons.js; do assets+=("\"$f?v=$app\""); done

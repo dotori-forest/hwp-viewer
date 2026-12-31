@@ -3,6 +3,7 @@ import { decodePayload } from "./clipboardPayload.js";
 import { DocumentError, loadEngine, openHwp, watchProgress } from "./hwpDocument.js";
 import { createPasswordDialog } from "./passwordDialog.js";
 import { safeSvg } from "./safeSvg.js";
+import { isWholeFile } from "./wholeFile.js";
 
 const $ = id => document.getElementById(id);
 const viewer = $("viewer");
@@ -212,22 +213,34 @@ document.addEventListener("drop", event => {
 });
 
 // Optional automatic opening: the shortcut puts the document in the address as
-// #d=<Base64>. and nothing has to be tapped. The part after # is not sent to the
-// server, but it can stay in the browsing history, so it is wiped at once. The
-// closing "." shows that the address was not cut off on the way.
+// #d=<Base64>&end (or a closing ".") and nothing has to be tapped. The part after
+// # is not sent to the server, but it can stay in the browsing history, so it is
+// wiped at once. The end mark shows that the address was not cut off on the way.
+// iOS may drop a closing "." itself, so without a mark the document is still
+// opened when its own structure proves it complete.
 function openAddress() {
   if (!location.hash.startsWith("#d=")) return;
-  let text = location.hash.slice(3);
+  const arrived = location.hash.slice(3);
   history.replaceState(null, "", location.pathname);
   if (opening) return say("다른 문서를 여는 중입니다. 끝난 뒤 다시 시도해 주세요.");
-  try { text = decodeURIComponent(text); } catch { /* cut inside a %XX, or not a document: reported below */ }
-  const whole = text.endsWith(".");
-  const payload = whole ? decodePayload(text.slice(0, -1)) : null;
-  if (payload) return openPayload(payload);
+  let text = arrived;
+  try { text = decodeURIComponent(arrived); } catch { /* cut inside a %XX, or not a document: reported below */ }
+  text = text.trim();
+  const body = text.replace(/(\.|&end)$/, "");
+  const marked = body !== text;
+  const payload = decodePayload(body);
+  if (payload && (marked || isWholeFile(payload.bytes))) return openPayload(payload);
   if (current) closeDocument(); // so the buttons named in the message are on screen
-  say(whole
-    ? "주소에 담긴 내용이 한글 문서가 아닙니다. 단축어의 URL 열기 설정을 확인하거나 ‘파일에서 선택’으로 열어 주세요."
-    : "문서가 커서 주소가 중간에 잘렸습니다. ‘복사된 문서 열기’를 누르거나 ‘파일에서 선택’으로 열어 주세요.");
+  const count = `${arrived.length.toLocaleString("ko-KR")}자 도착, 마지막 글자: ${kindOf(arrived.at(-1))}`;
+  say(marked
+    ? `주소에 담긴 내용이 한글 문서가 아닙니다(${count}). 단축어의 텍스트 동작을 확인하거나 ‘파일에서 선택’으로 열어 주세요.`
+    : `주소가 중간에 잘렸습니다(${count}). ‘복사된 문서 열기’를 누르거나 ‘파일에서 선택’으로 열어 주세요.`);
+}
+// Describes a character without showing what the document contains.
+function kindOf(char = "") {
+  if (/[A-Za-z]/.test(char)) return "영문";
+  if (/[0-9]/.test(char)) return "숫자";
+  return /[+/=%.&]/.test(char) ? `기호 ${char}` : char ? "그 밖의 문자" : "없음";
 }
 addEventListener("hashchange", openAddress);
 openAddress();

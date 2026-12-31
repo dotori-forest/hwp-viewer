@@ -75,6 +75,7 @@ button:disabled { opacity: .55; cursor: default; }
 .manual-paste textarea { width: 100%; padding: 10px 13px; border: 1px solid #e0e5ea; border-radius: 11px; font-size: 16px; resize: none; }
 .links { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 20px; }
 .links a { padding: 12px 0; color: #586574; font-size: 13px; font-weight: 550; text-underline-offset: 3px; }
+.version { margin: 0; color: #6a7480; font-size: 12px; text-align: center; }
 
 /* Pages */
 .pages:empty { display: none; }
