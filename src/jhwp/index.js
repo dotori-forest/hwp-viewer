@@ -22,8 +22,9 @@ export const canOpen = bytes => detectFormat(bytes) in READERS;
 // File bytes -> the document model in model.js.
 export const read = bytes => READERS[detectFormat(bytes)](bytes);
 
-// Resolves to { element, missing, destroy() }. element is the document as flowing
-// HTML; missing counts what it only marks, such as { equation: 3 }. Throws JhwpError
+// Resolves to { element, pages, numbers, missing, destroy() }. element is the document as
+// flowing HTML, in a sheet for every page; pages holds the sheet of each page (a table
+// over several pages shares one) and numbers the printed page numbers, null if unknown; missing counts what it only marks, such as { equation: 3 }. Throws JhwpError
 // with a message for the reader; its handOff says to use another engine quietly.
 // scroller is the element the page scrolls in, if it is not the window.
 export async function open(bytes, { scroller } = {}) {

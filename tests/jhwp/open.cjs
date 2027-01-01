@@ -61,6 +61,18 @@ const pack = (sections, extra = {}) => zip({
   ...Object.fromEntries(sections.map((s, i) => [`Contents/section${i}.xml`, `<hs:sec ${NS}>${s}</hs:sec>`])),
   "BinData/image1.png": PNG, "BinData/image2.wmf": "not a picture a browser knows", ...extra,
 });
+// A page with a text area 10000 wide and high, and paragraphs with saved line positions.
+const sheet = `<hp:secPr><hp:pagePr landscape="WIDELY" width="12000" height="12000"><hp:margin left="1000" right="1000" top="1000" bottom="1000" header="0" footer="0"/></hp:pagePr></hp:secPr>`;
+const placed = (inner, lines, more = "") => p(inner).replace("<hp:p ", `<hp:p ${more} `).replace(/<\/hp:p>$/, `<hp:linesegarray>${lines.map(([top, char = 0]) => `<hp:lineseg textpos="${char}" vertpos="${top}" vertsize="1000"/>`).join("")}</hp:linesegarray></hp:p>`);
+const tall = table(4, 1, ...[0, 1, 2, 3].map(r => cell(r, 0, p(`줄${r}`), { height: 3000 }))).replace(/<hp:tbl (.*?)><hp:pos treatAsChar="1"\/>/, `<hp:tbl $1 textWrap="TOP_AND_BOTTOM" pageBreak="CELL"><hp:sz width="9000" height="12000"/><hp:pos treatAsChar="0" vertRelTo="PARA" vertOffset="0"/>`);
+const backdrop = text => `<hp:container textWrap="BEHIND_TEXT"><hp:sz width="11000" height="11000"/><hp:pos treatAsChar="0" vertRelTo="PAPER"/><hp:rect><hp:drawText><hp:subList>${p(text)}</hp:subList></hp:drawText></hp:rect></hp:container>`;
+const paged = [
+  placed(`${sheet}<hp:ctrl><hp:newNum num="5" numType="PAGE"/></hp:ctrl><hp:t>첫 쪽</hp:t>`, [[0]]),
+  placed(`${backdrop("되풀이 글")}<hp:t>가나다라마바사</hp:t>`, [[8000], [9000, 10], [0, 12]]), // the object counts as 8
+  placed(`${backdrop("표지 글")}<hp:t>셋째</hp:t>`, [[5000]]),
+  placed(tall, [[6000]]),
+  placed("표 뒤", [[3000]]), placed("새 쪽", [[0]], `pageBreak="1"`),
+].join("");
 let deep = p("바닥");
 for (let i = 0; i < 40; i++) deep = p(table(1, 1, cell(0, 0, deep)));
 
@@ -126,6 +138,17 @@ for (let i = 0; i < 40; i++) deep = p(table(1, 1, cell(0, 0, deep)));
     assert(is.contents === "목차||12", "table of contents line");
     assert(!is.made && !is.hacked && is.text.includes("<img src=x onerror="), "markup in a document stays text");
     assert((await page.textContent("#readingNoticeText")).includes("수식 1개"), "formulas are announced at the top");
+    const sheets = () => page.evaluate(() => [...document.querySelectorAll(".jhwp-page")].map(s => [...s.children].map(x => x.textContent).join("|")));
+    await pick("쪽.hwpx", pack([paged], { "Contents/masterpage0.xml": `<hm:masterPage xmlns:hm="m" ${NS}><hp:subList>${p("되풀이 글")}</hp:subList></hm:masterPage>` }));
+    await page.waitForFunction(() => document.getElementById("docName").textContent === "쪽.hwpx" && document.getElementById("busy").hidden);
+    const pages = await sheets();
+    assert(pages.length === 4 && pages[0] === "첫 쪽|가나다라|5쪽" && pages[3] === "새 쪽|9쪽", `a sheet for every page, a paragraph cut where the page ends, printed numbers (${pages.join(" / ")})`);
+    assert(pages[1].startsWith("마바사|표지 글") && pages[1].endsWith("|6–7쪽") && pages[2] === "표 뒤|8쪽" && ["줄0", "줄1", "줄2", "줄3"].every(t => pages[1].includes(t)), "a table over pages stays whole and says so");
+    assert(!pages.join().includes("되풀이 글"), "what the master page repeats is not in the text; other text behind a page is");
+    await pick("모름.hwpx", pack([p("하나") + p("둘").replace("<hp:p ", `<hp:p pageBreak="1" `)]));
+    await page.waitForFunction(() => document.getElementById("docName").textContent === "모름.hwpx" && document.getElementById("busy").hidden);
+    assert((await sheets()).join("/") === "하나/둘" && !await page.isVisible("#pageLabel"), "without saved positions only the writer's breaks, and no numbers");
+
     assert(!requests.length, `reading asks the network for nothing ${requests.join(" ")}`);
 
     await page.tap("#closeDocBtn");

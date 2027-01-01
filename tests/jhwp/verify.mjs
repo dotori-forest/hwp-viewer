@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import { chromium, devices, webkit } from "playwright";
 import { parts, framedNumber } from "../../src/jhwp/symbols.js";
 import { TO_RIGHT, walk } from "../../src/jhwp/model.js";
-import { compare, outline } from "./compare.mjs";
+import { compare, outline, overLimit } from "./compare.mjs";
 import { readHwpx } from "./hwpx-reference.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -39,7 +39,7 @@ async function openInPage(url) {
   const counts = {};
   const nodes = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
   while (nodes.nextNode()) {
-    if (nodes.currentNode.parentElement.closest(".jhwp-missing, .jhwp-marker, .jhwp-number, .jhwp-control")) continue;
+    if (nodes.currentNode.parentElement.closest(".jhwp-missing, .jhwp-marker, .jhwp-number, .jhwp-page-number, .jhwp-control")) continue;
     for (const c of nodes.currentNode.data) counts[c] = (counts[c] ?? 0) + 1;
   }
   const edge = body.getBoundingClientRect().right + 1;
@@ -62,6 +62,18 @@ function expected(doc) {
     }
   });
   return counts;
+}
+// Where every page of ours begins and ends, for pages.mjs to look up in rhwp's pages.
+function edges(doc) {
+  const { numbers, count } = doc.pages;
+  const pages = {};
+  for (const p of doc.sections.flatMap(section => section.blocks)) {
+    const text = outline({ sections: [{ blocks: [{ ...p, page: undefined, continued: false }], headers: [], footers: [] }] }).lines.body.join("").replace(/[\s\u0019\ufffc]/g, "");
+    if (!text) continue;
+    (pages[p.page] ??= {}).first ??= text.slice(0, 12);
+    (pages[p.endPage ?? p.page] ??= {}).last = text.slice(-12);
+  }
+  return { numbers, count, pages };
 }
 const markersOf = doc => {
   const out = [];
@@ -117,7 +129,7 @@ async function lane(samples, browserName) {
         const want = readHwpx(new Uint8Array(fs.readFileSync(path.join(samples, name))));
         walk(model, node => node.inlines?.forEach(i => { if (i.text) i.text = i.text.replaceAll(TO_RIGHT, "\t"); }));
         const o = outline(model);
-        Object.assign(out, { compare: compare(want, model), page: difference(expected(want), counts), ...(process.env.LINES && { lines: lineDifference(want, model), markers: markersOf(model) }), textboxes: [outline(want).textboxes, o.textboxes], placeholders: o.placeholders });
+        Object.assign(out, { compare: compare(want, model), page: difference(expected(want), counts), ...(process.env.LINES && { lines: lineDifference(want, model), markers: markersOf(model) }), textboxes: [outline(want).textboxes, o.textboxes], placeholders: o.placeholders , pages: edges(model) });
       }
       out.requests = requests.splice(0);
     } catch (error) {
@@ -163,6 +175,11 @@ function report(results, seconds, browserName) {
     console.log(`${place}: missing ${percent(sum(r => r.compare[place].missing), total)}, extra ${sum(r => r.compare[place].extra)}, moved ${sum(r => r.compare[place].moved)}`);
     list("differs", read.filter(([, r]) => ["missing", "extra", "moved"].some(k => r.compare[place][k])).map(([f, r]) => `${f} ${JSON.stringify(r.compare[place])}`));
   }
+  const worst = overLimit(read.map(([f, r]) => [f, r.compare.body]));
+  console.log(`documents missing over 1% of their body: ${worst.length}`);
+  for (const [f, r] of worst) console.log(`    ${(100 * r.missing / r.total).toFixed(1)}%  ${r.missing} of ${r.total}  ${f}`);
+  const empty = read.filter(([, r]) => !r.compare.body.total).length;
+  console.log(`  ${empty} documents have no body text to lose`);
   console.log(`on the page: missing ${sum(r => r.page.missing)}, extra ${sum(r => r.page.extra)}`);
   list("differs", read.filter(([, r]) => r.page.missing || r.page.extra).map(([f, r]) => `${f} ${JSON.stringify(r.page)}`));
   for (const what of ["tables", "images"]) {

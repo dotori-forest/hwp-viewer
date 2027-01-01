@@ -15,7 +15,7 @@ applyIcons();
 const askPassword = createPasswordDialog();
 
 let current = null;
-let source = null; // { bytes, name } while "원본 모양으로 보기" is offered
+let source = null; // { bytes, name } while the other look is offered
 let observer = null;
 let zoom = 0;
 let opening = false;
@@ -39,15 +39,16 @@ function setBusy(text) {
 watchProgress(value => { $("busyBar").style.width = `${Math.round(value * 100)}%`; });
 
 // ---------- opening ----------
-async function open(bytes, name, asOriginal = false) {
+// page is where the other look was left.
+async function open(bytes, name, asOriginal = false, page = 0) {
   if (opening) return;
   opening = true;
   say("");
-  offerOriginal(null);
+  offerOther(null);
   $("manualPaste").hidden = true;
   $("manualText").value = "";
   try {
-    if (!asOriginal && jhwp.canOpen(bytes) && await openReading(bytes, name)) return;
+    if (!asOriginal && jhwp.canOpen(bytes) && await openReading(bytes, name, page)) return;
     setBusy("뷰어를 준비하는 중… (처음 한 번 약 10MB)");
     await loadEngine().catch(() => {}); // openHwp reports the failure
     setBusy("문서를 여는 중…");
@@ -61,11 +62,14 @@ async function open(bytes, name, asOriginal = false) {
       }
       return password;
     });
-    if (next) show(next);
+    if (next) {
+      show(next, page);
+      if (jhwp.canOpen(bytes) && asOriginal) offerOther({ bytes, name });
+    }
   } catch (error) {
     if (!(error instanceof DocumentError)) console.error(error);
     say(error instanceof DocumentError ? error.message : "문서를 여는 중 문제가 생겼습니다. 페이지를 새로고침한 뒤 다시 시도해 주세요.");
-    if (asOriginal) offerOriginal({ bytes, name });
+    if (asOriginal) offerOther({ bytes, name });
   } finally {
     setBusy("");
     opening = false;
@@ -74,13 +78,13 @@ async function open(bytes, name, asOriginal = false) {
 
 // jhwp opens the document for reading; the original look is one tap away. False when
 // jhwp leaves the document to the other engine, as one with a password.
-async function openReading(bytes, name) {
+async function openReading(bytes, name, page) {
   setBusy("문서를 여는 중…");
   await new Promise(resolve => setTimeout(resolve, 50));
   try {
-    const { element, missing, destroy } = await jhwp.open(bytes, { scroller: viewer });
+    const { element, pages: sheets, numbers, missing, destroy } = await jhwp.open(bytes, { scroller: viewer });
     closeDocument();
-    current = { name, destroy };
+    current = { name, destroy, reading: true, sheets, numbers };
     $("readingBody").replaceChildren(element);
     // What this view only marks is worth seeing in the original look first.
     const count = [["수식", missing.equation], ["차트", missing.chart]].filter(([, n]) => n).map(([what, n]) => `${what} ${n}개`).join(", ");
@@ -89,20 +93,28 @@ async function openReading(bytes, name) {
     $("reading").hidden = false;
     showBar();
     viewer.scrollTo(0, 0);
+    if (page) goTo(page);
+    updatePageLabel();
   } catch (error) {
     if (error.handOff) return false;
     if (!(error instanceof jhwp.JhwpError)) console.error(error);
     if (current) closeDocument(); // so the message and its button are on screen
     say(`${error instanceof jhwp.JhwpError ? error.message : "문서를 읽는 중 문제가 생겼습니다."} ‘원본 모양으로 보기’로 열 수 있습니다.`);
   }
-  offerOriginal({ bytes, name });
+  offerOther({ bytes, name });
   return true;
 }
 
-function offerOriginal(next) {
+function offerOther(next) {
   source = next;
-  $("originalBtn").hidden = !next || !current;
+  $("originalBtn").hidden = !next || !current?.reading;
+  $("readingBtn").hidden = !next || !current || !!current.reading;
   $("tryOriginalBtn").hidden = !next || !!current;
+}
+
+function switchTo(original) {
+  const page = current?.numbers ? pageInView() : 0;
+  open(source.bytes, source.name, original, page);
 }
 
 async function openFile(file) {
@@ -120,15 +132,15 @@ async function openText(text) {
 // ---------- showing ----------
 function showBar() {
   $("docName").textContent = document.title = current.name;
-  for (const id of ["docChip", "openBtn"]) $(id).hidden = false;
+  for (const id of ["docChip", "openBtn", "viewerTools"]) $(id).hidden = false;
+  for (const id of ["zoomOut", "zoomLabel", "zoomIn"]) $(id).hidden = !!current.reading;
   $("empty").hidden = true;
 }
 
-function show(next) {
+function show(next, page = 0) {
   closeDocument();
   current = next;
   showBar();
-  $("viewerTools").hidden = false;
 
   pages.replaceChildren(...Array.from({ length: next.pageCount }, (_, i) => {
     const { width, height } = next.pageSize(i);
@@ -141,7 +153,9 @@ function show(next) {
     return page;
   }));
   setZoom(0);
+  current.sheets = [...pages.children];
   viewer.scrollTo(0, 0);
+  if (page) goTo(page);
   updatePageLabel();
 
   // Only pages near the screen are drawn; the rest are emptied to save memory.
@@ -174,16 +188,16 @@ function closeDocument() {
   current?.destroy();
   current = null;
   $("readingBody").replaceChildren();
-  offerOriginal(null);
+  offerOther(null);
   for (const id of ["docChip", "openBtn", "viewerTools", "reading"]) $(id).hidden = true;
   $("empty").hidden = false;
   document.title = TITLE;
   say("");
 }
 
-function updatePageLabel() {
-  const list = pages.children;
-  if (!list.length) return;
+// ---------- pages ----------
+function pageInView() {
+  const list = current.sheets;
   const box = viewer.getBoundingClientRect();
   const middle = box.top + box.height / 2;
   let low = 0;
@@ -193,7 +207,47 @@ function updatePageLabel() {
     if (list[mid].getBoundingClientRect().bottom < middle) low = mid + 1;
     else high = mid;
   }
-  $("pageLabel").textContent = `${low + 1} / ${list.length}`;
+  // A sheet can stand for several pages: as far down as it is read.
+  const sheet = list[low];
+  const last = list.lastIndexOf(sheet);
+  const { top, height } = sheet.getBoundingClientRect();
+  return low + Math.min(last - low, Math.max(0, Math.floor((middle - top) / height * (last - low + 1))));
+}
+
+function updatePageLabel() {
+  if (!current?.sheets.length) return;
+  const { numbers, sheets } = current;
+  $("pageLabel").hidden = !numbers;
+  if (!numbers) return;
+  const page = pageInView();
+  // The number printed on the page, which a table of contents refers to, if it differs.
+  const text = `${numbers[page] === page + 1 ? "" : `${numbers[page]}쪽 · `}${page + 1} / ${sheets.length}`;
+  if ($("pageLabel").textContent !== text) $("pageLabel").textContent = text;
+  $("pageLabel").setAttribute("aria-label", `현재 ${text}, 쪽 이동`);
+}
+
+function goTo(page) {
+  const list = current.sheets;
+  const index = Math.min(page, list.length - 1);
+  const sheet = list[index];
+  const first = list.indexOf(sheet);
+  const { top, height } = sheet.getBoundingClientRect();
+  const part = (index - first) / (list.lastIndexOf(sheet) - first + 1); // inside a sheet for several pages
+  viewer.scrollTo(0, viewer.scrollTop + top - viewer.getBoundingClientRect().top + height * part - 8);
+}
+
+// Printed numbers can repeat, as in a cover that is counted on its own: the one in the
+// longest run is meant.
+function findPage(number) {
+  const { numbers } = current;
+  let best = -1, longest = 0;
+  for (let from = 0, i = 1; i <= numbers.length; i++) {
+    if (i < numbers.length && numbers[i] === numbers[i - 1] + 1) continue;
+    const at = from + number - numbers[from];
+    if (at >= from && at < i && i - from > longest) [best, longest] = [at, i - from];
+    from = i;
+  }
+  return best;
 }
 
 // Keeps the spot in the middle of the screen where it was.
@@ -221,7 +275,27 @@ $("pasteBtn").addEventListener("click", async () => {
   }
   await openText(text);
 });
-for (const id of ["originalBtn", "tryOriginalBtn", "noticeBtn"]) $(id).addEventListener("click", () => open(source.bytes, source.name, true));
+for (const id of ["originalBtn", "tryOriginalBtn", "noticeBtn"]) $(id).addEventListener("click", () => switchTo(true));
+$("readingBtn").addEventListener("click", () => switchTo(false));
+$("pageLabel").addEventListener("click", () => {
+  const { numbers } = current;
+  const printed = numbers.some((n, i) => n !== i + 1);
+  $("pageHint").textContent = printed ? "문서에 인쇄된 쪽 번호를 입력하세요." : `1부터 ${numbers.length}까지 입력하세요.`;
+  $("pageInput").value = "";
+  $("pageError").hidden = true;
+  $("pageDialog").showModal();
+});
+$("pageCancel").addEventListener("click", () => $("pageDialog").close());
+$("pageForm").addEventListener("submit", event => {
+  const page = findPage(Number.parseInt($("pageInput").value, 10));
+  if (page < 0) {
+    event.preventDefault();
+    $("pageError").hidden = false;
+    return;
+  }
+  $("pageDialog").close();
+  goTo(page);
+});
 for (const id of ["openBtn", "pickBtn"]) $(id).addEventListener("click", () => $("fileInput").click());
 $("fileInput").addEventListener("change", async event => {
   const [file] = event.target.files;

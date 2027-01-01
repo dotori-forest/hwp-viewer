@@ -58,10 +58,23 @@ export function readHwpx(bytes) {
   const names = [...files.keys()].filter(n => /^Contents\/section\d+\.xml$/i.test(n))
     .sort((a, b) => parseInt(a.match(/\d+/)) - parseInt(b.match(/\d+/)));
   if (!names.length) throw new Error("no sections");
-  return { format: "hwpx", sections: names.map(n => readSection(parseXml(files.get(n)().toString("utf8")).children.find(c => c.name === "sec"))) };
+  const masters = [...files.keys()].filter(n => /masterpage\d+\.xml$/i.test(n)).map(n => bare(parseXml(files.get(n)().toString("utf8"))));
+  return { format: "hwpx", sections: names.map(n => readSection(parseXml(files.get(n)().toString("utf8")).children.find(c => c.name === "sec"), masters)) };
 }
 
-function readSection(sec) {
+// All the text under a node, without its spaces.
+const bare = node => (node.name === "t" ? node.children.filter(c => typeof c === "string") : node.children.filter(c => c.children).map(bare)).join("").replace(/\s/g, "");
+const find = (node, name) => { for (const c of node.children) if (c.children) { const hit = c.name === name ? c : find(c, name); if (hit) return hit; } };
+
+function readSection(sec, masters) {
+  const paper = find(sec, "pagePr")?.attrs ?? {};
+  // A drawing behind a whole page that repeats the text of a master page is decoration.
+  const decorates = node => {
+    const size = kid(node, "sz")?.attrs;
+    if (node.attrs?.textWrap !== "BEHIND_TEXT" || !size || size.width <= paper.width * .8 || size.height <= paper.height * .8) return false;
+    const text = bare(node);
+    return text !== "" && masters.some(m => m.includes(text));
+  };
   let deleted = false; // inside text removed with change tracking on, which readers do not see
   const section = { blocks: [], headers: [], footers: [] };
   const list = node => (node ? kids(node, "p").map(paragraph) : []);
@@ -69,7 +82,14 @@ function readSection(sec) {
 
   function paragraph(p) {
     const inlines = [];
-    for (const run of kids(p, "run")) run.children.forEach(c => typeof c !== "string" && inline(c, inlines));
+    for (const run of kids(p, "run")) for (const c of run.children) {
+      if (typeof c === "string") continue;
+      if (kids(sec, "p").includes(p) && decorates(c)) {
+        const own = [];
+        inline(c, own);
+        section.headers.push([{ type: "paragraph", inlines: own }]);
+      } else inline(c, inlines);
+    }
     return { type: "paragraph", inlines };
   }
   function inline(node, out) {

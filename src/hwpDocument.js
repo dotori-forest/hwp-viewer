@@ -94,13 +94,14 @@ export async function openHwp(bytes, name, askPassword) {
     const pageCount = doc.pageCount();
     if (!pageCount) throw new Error("no pages");
     const sizes = Array.from({ length: pageCount }, (_, i) => {
-      const { width, height } = JSON.parse(doc.getPageInfo(i));
-      return { width, height };
+      const { width, height, pageNumber } = JSON.parse(doc.getPageInfo(i));
+      return { width, height, pageNumber };
     });
     return {
       name,
       pageCount,
       pageSize: i => sizes[i],
+      numbers: sizes.map(({ pageNumber }, i) => pageNumber || i + 1), // as printed
       renderSvg: i => doc.renderPageSvg(i),
       destroy: () => doc.free(),
     };

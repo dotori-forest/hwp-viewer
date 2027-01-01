@@ -1,6 +1,7 @@
 // HWPX (a ZIP of XML) -> the document model.
 import { createCounter } from "./numbering.js";
 import { JhwpError, LIMITS, TO_RIGHT } from "./model.js";
+import { findPages } from "./pages.js";
 import { openZip } from "./zip.js";
 
 const child = (el, name) => {
@@ -48,13 +49,68 @@ export async function readHwpx(bytes) {
   const shapes = zip.has("Contents/header.xml") ? readHeader(await xml("Contents/header.xml")) : readHeader(null);
   const budget = { cells: LIMITS.tableCells };
   const sections = [];
+  const measured = []; // what the saved line positions say, for finding pages
   for (const name of files.sections) {
     const root = await xml(name);
-    sections.push(readSection(root, shapes, budget));
+    const { section, facts } = readSection(root, shapes, budget);
+    sections.push(section);
+    measured.push(facts);
     await new Promise(resolve => setTimeout(resolve)); // let the screen breathe between sections
   }
+  const backdrops = measured.flatMap(facts => facts.backdrops);
+  if (backdrops.length) {
+    const masters = zip.names.filter(name => /(^|\/)masterpage\d+\.xml$/i.test(name));
+    const repeated = (await Promise.all(masters.map(xml))).map(letters);
+    for (const move of backdrops) move(repeated);
+  }
   const images = new Map([...files.images].map(([ref, name]) => [ref, () => zip.read(name)]));
-  return { format: "hwpx", sections, images };
+  return { format: "hwpx", sections, images, pages: layPages(sections, measured) };
+}
+
+const letters = el => [...el.getElementsByTagNameNS("*", "t")].map(t => t.textContent).join("").replace(/\s/g, "");
+
+// Gives every paragraph of the body its page, cutting those that run on to the next.
+// Without trustworthy positions only breaks the writer put in are known, and no numbers.
+function layPages(sections, measured) {
+  const found = findPages(measured);
+  let page = -1;
+  sections.forEach((section, s) => {
+    section.blocks = section.blocks.flatMap((p, i) => {
+      const { order, pieces } = measured[s].places.get(p);
+      const fact = found?.starts[s][order];
+      if (!fact) {
+        if (!i || measured[s].paragraphs[order].starts === "page") page++;
+        return Object.assign(p, { page });
+      }
+      Object.assign(p, { page: fact.page }, fact.end && { endPage: fact.end });
+      return cut(p, pieces, fact.cuts);
+    });
+  });
+  return { numbers: found?.numbers ?? null, count: found?.numbers.length ?? page + 1 };
+}
+
+// pieces say where in the paragraph each inline, or a part of its text, was saved.
+function cut(p, pieces, cuts) {
+  const out = [p];
+  for (const { char, page } of cuts) {
+    const piece = pieces.find(({ at, length }) => char < at + length);
+    const from = out.at(-1);
+    const index = piece ? from.inlines.indexOf(piece.inline) : -1;
+    if (index < 0) continue;
+    const inside = piece.inline.type === "text" ? piece.from + Math.max(0, char - piece.at) : 0;
+    const rest = from.inlines.splice(index);
+    if (inside) {
+      const [first] = rest;
+      from.inlines.push({ ...first, text: first.text.slice(0, inside) });
+      rest[0] = { ...first, text: first.text.slice(inside) };
+      for (const other of pieces) if (other.inline === first) Object.assign(other, { inline: rest[0], from: other.from - inside });
+    }
+    if (!from.inlines.length && !from.marker) { from.inlines = rest; from.page = page; continue; }
+    const next = { type: "paragraph", inlines: rest, page, continued: true, ...(p.style && { style: p.style }) };
+    if (from.endPage) { next.endPage = from.endPage; delete from.endPage; }
+    out.push(next);
+  }
+  return out;
 }
 
 // Which parts are sections, in order, and which pictures the ids stand for.
@@ -184,13 +240,26 @@ function readSection(root, shapes, budget) {
   let marked = null; // highlighter colour
   let depth = 0;
   const links = []; // fields that are open, innermost last
+  // Page finding looks at paragraphs of the body only, not at what is inside them.
+  const facts = { ...pageOf(root), paragraphs: [], places: new Map(), backdrops: [] };
+  let spot = null; // { at, pieces } while one of those is read, counted as Hangul counts
+  const pass = (length, inline, from = 0) => {
+    if (!spot) return;
+    if (inline) spot.pieces.push({ at: spot.at, length, inline, from });
+    spot.at += length;
+  };
 
   const list = holder => {
     if (!holder) return [];
     if (++depth > LIMITS.depth) throw new JhwpError("표나 글상자가 너무 깊게 겹쳐 있어 읽을 수 없습니다.");
     const out = [];
     for (const p of children(holder, "p")) {
+      const top = depth === 0;
+      if (top) { facts.paragraphs.push(factsOf(p, facts)); spot = { at: 0, pieces: [] }; }
+      const { pieces } = spot ?? {};
       const read = paragraph(p);
+      if (top) spot = null;
+      if (read && top) facts.places.set(read, { order: facts.paragraphs.length - 1, pieces });
       if (read) out.push(read);
     }
     depth--;
@@ -226,32 +295,55 @@ function readSection(root, shapes, budget) {
     return startedDeleted && deleted && !out.inlines.length ? null : out;
   }
 
-  function addText(value, style, out, more) {
+  function addText(value, style, out, more, length = value?.length) {
     if (!value) return;
     const href = links.findLast(link => link.href)?.href;
     const look = marked ? { ...style, background: marked } : style;
     const last = out.at(-1);
-    if (!more && last?.type === "text" && !last.shape && last.style === look && last.href === href) last.text += value;
-    else out.push({ type: "text", text: value, ...(look && { style: look }), ...(href && { href }), ...more });
+    if (!more && last?.type === "text" && !last.shape && last.style === look && last.href === href) { pass(length, last, last.text.length); last.text += value; }
+    else { out.push({ type: "text", text: value, ...(look && { style: look }), ...(href && { href }), ...more }); pass(length, out.at(-1)); }
   }
 
   function textOf(node, style, out) {
     for (let c = node.firstChild; c; c = c.nextSibling) {
-      if (c.nodeType === 3 || c.nodeType === 4) { if (!deleted) addText(c.data, style, out); continue; }
+      if (c.nodeType === 3 || c.nodeType === 4) { if (deleted) pass(c.data.length); else addText(c.data, style, out); continue; }
       if (c.nodeType !== 1) continue;
       const name = c.localName;
       if (name === "deleteBegin" || name === "deleteEnd") deleted = name === "deleteBegin";
       else if (name === "markpenBegin") marked = highlight(c);
       else if (name === "markpenEnd") marked = null;
-      else if (!deleted && name === "tab") addText(/^(1|2|RIGHT)$/.test(c.getAttribute("type")) && !/^(0|NONE)$/.test(c.getAttribute("leader") ?? "0") ? TO_RIGHT : "\t", style, out);
+      else if (!deleted && name === "tab") addText(/^(1|2|RIGHT)$/.test(c.getAttribute("type")) && !/^(0|NONE)$/.test(c.getAttribute("leader") ?? "0") ? TO_RIGHT : "\t", style, out, null, WIDE);
+      else if (deleted && (name === "tab" || SPACES[name])) pass(name === "tab" ? WIDE : 1);
       else if (!deleted && SPACES[name]) addText(SPACES[name], style, out);
       if (c.firstChild) textOf(c, style, out);
     }
   }
   const highlight = el => { const c = colour(el.getAttribute("color")); return c === "#ffffff" ? null : c; };
 
+  // What is not text takes the room of eight characters, and its own text none.
   function inline(el, style, out) {
     const name = el.localName;
+    if (!spot || name === "t" || /^(delete|markpen)/.test(name)) return object(el, name, style, out);
+    const outer = spot;
+    const before = out.length;
+    spot = null;
+    object(el, name, style, out);
+    spot = outer;
+    if (isBackdrop(el, facts)) {
+      // Drawn behind a whole page. When it says what the master pages repeat on every
+      // page, it is no part of the text, where it would stand between two sentences.
+      const [own, said] = [out.slice(before), letters(el)];
+      facts.backdrops.push(repeated => {
+        if (!said || !repeated.includes(said)) return;
+        for (const i of own) out.splice(out.indexOf(i), 1);
+        section.headers.push([{ type: "paragraph", inlines: own }]);
+      });
+    }
+    for (let i = before; i < out.length; i++) pass(0, out[i]);
+    pass(name === "ctrl" ? WIDE * children(el).length : WIDE, out[before]);
+  }
+
+  function object(el, name, style, out) {
     if (name === "t") return textOf(el, style, out);
     if (name === "deleteBegin" || name === "deleteEnd") { deleted = name === "deleteBegin"; return; }
     if (name === "markpenBegin") { marked = highlight(el); return; }
@@ -357,7 +449,75 @@ function readSection(root, shapes, budget) {
 
   depth = -1; // the section itself is not inside anything
   section.blocks = list(root);
-  return section;
+  return { section, facts };
+}
+
+// ---------- saved positions, for pages.js ----------
+const WIDE = 8;
+const long = (el, name) => points(el, name) * 100; // as saved, with its sign
+
+// The height of the text area and the number the first page is given.
+function pageOf(root) {
+  const page = root.getElementsByTagNameNS("*", "pagePr")[0];
+  const margin = child(page, "margin");
+  const across = page?.getAttribute("landscape") === "NARROWLY";
+  const height = number(page, across ? "width" : "height") - ["top", "bottom", "header", "footer"].reduce((sum, name) => sum + number(margin, name), 0);
+  const width = number(page, across ? "height" : "width") - ["left", "right", "gutter"].reduce((sum, name) => sum + number(margin, name), 0);
+  return { width, paper: [number(page, "width"), number(page, "height")], height: height > 0 ? height : 1e9, number: number(root.getElementsByTagNameNS("*", "startNum")[0], "page") };
+}
+
+function isBackdrop(el, { paper: [width, height] }) {
+  const size = child(el, "sz");
+  return el.getAttribute("textWrap") === "BEHIND_TEXT" && number(size, "width") > width * .8 && number(size, "height") > height * .8;
+}
+
+const linesOf = p => children(p, "linesegarray").flatMap(array => children(array, "lineseg")).map(line =>
+  ({ at: long(line, "vertpos"), size: long(line, "vertsize"), char: number(line, "textpos") }));
+
+function factsOf(p, page) {
+  const runs = children(p, "run").flatMap(run => children(run));
+  const controls = runs.filter(el => el.localName === "ctrl").flatMap(el => children(el));
+  const numbered = controls.findLast(el => el.localName === "newNum" && el.getAttribute("numType") === "PAGE");
+  const is = name => p.getAttribute(name) === "1";
+  return {
+    starts: is("pageBreak") ? "page" : is("columnBreak") ? "column" : undefined,
+    columns: number(controls.find(el => el.localName === "colPr"), "colCount"), number: number(numbered, "num"),
+    lines: linesOf(p),
+    tables: runs.filter(el => el.localName === "tbl").map(el => tableFacts(el, page)).filter(Boolean),
+  };
+}
+
+function tableFacts(el, page) {
+  const pos = child(el, "pos");
+  const inline = inLine(el);
+  const wrap = el.getAttribute("textWrap");
+  // Text that would flow beside a table this wide goes below it.
+  const below = wrap === "TOP_AND_BOTTOM" || (wrap === "SQUARE" && number(child(el, "sz"), "width") > page.width * .8);
+  if (!inline && !(below && pos?.getAttribute("vertRelTo") === "PARA")) return null;
+  const rows = [];
+  for (const tc of children(el, "tr").flatMap(tr => children(tr, "tc"))) {
+    const at = number(child(tc, "cellAddr"), "rowAddr");
+    if (at >= LIMITS.tableCells) continue;
+    const row = rows[at] ??= { height: 0 };
+    if (number(child(tc, "cellSpan"), "rowSpan", 1) > 1) continue;
+    const margin = child(tc, "cellMargin");
+    const edge = Math.max(0, long(margin, "top")) + Math.max(0, long(margin, "bottom"));
+    const pieces = [edge];
+    let last = -1;
+    for (const line of children(child(tc, "subList"), "p").flatMap(linesOf)) {
+      if (!(line.size > 0) || line.at > 1e7) continue;
+      if (line.at < last) pieces.push(edge); // the cell goes on at the top of the next page
+      last = line.at;
+      pieces.push(Math.max(pieces.pop(), line.at + line.size + edge));
+    }
+    if (pieces.length === 1) row.height = Math.max(row.height, long(child(tc, "cellSz"), "height"), pieces[0]);
+    else if (pieces.length === row.pieces?.length) row.pieces = pieces.map((piece, i) => Math.max(piece, row.pieces[i]));
+    else if (pieces.length > (row.pieces?.length ?? 0)) row.pieces = pieces;
+  }
+  return {
+    height: long(child(el, "sz"), "height"), rows: Array.from(rows, row => row ?? { height: 0 }),
+    split: { CELL: "cell", TABLE: "row" }[el.getAttribute("pageBreak")] ?? "none", inLine: inline, offset: inline ? 0 : long(pos, "vertOffset"),
+  };
 }
 
 // ---------- links ----------

@@ -1,6 +1,10 @@
 /* A document opened by jhwp. Sizes are in em of the text around it, so the page that
    shows it decides how large everything is. */
 .jhwp { line-height: 1.7; letter-spacing: 0; white-space: pre-wrap; word-break: keep-all; overflow-wrap: anywhere; tab-size: 4; }
+/* The sheets of the original, each as long as its text needs on this screen. */
+.jhwp { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sheet-gap, 12px); }
+.jhwp-page { min-height: 8em; padding: var(--sheet-padding, 20px); background: #fff; box-shadow: 0 0 0 1px #e4e7eb; }
+.jhwp-page-number { clear: both; margin: 1.6em 0 0; color: #6a7480; font-size: 13px; line-height: 1.4; text-align: center; font-variant-numeric: tabular-nums; }
 .jhwp-p { margin: 0 0 .35em; font-size: inherit; font-weight: inherit; line-height: inherit; }
 .jhwp .jhwp-gap { margin-top: 1em; }
 .jhwp-center { text-align: center; }
@@ -41,6 +45,7 @@
 .jhwp-figure { margin: .6em 0; }
 .jhwp-figure figcaption { color: #586574; font-size: .88em; }
 .jhwp-picture { position: relative; display: inline-block; max-width: 100%; overflow: hidden; text-indent: 0; vertical-align: middle; }
+.jhwp-p:has(> .jhwp-picture:first-child) { text-indent: 0 !important; } /* or it leaves the sheet */
 .jhwp-picture img { display: block; max-width: 100%; }
 /* Out of the flow: WebKit would otherwise use the height of the picture file. */
 .jhwp-sized img { position: absolute; top: 0; left: 0; width: 100%; max-width: none; height: 100%; }

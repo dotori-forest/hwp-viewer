@@ -11,8 +11,13 @@ export async function open(bytes) {
   if (window.quiet) throw Object.assign(new JhwpError("암호"), { handOff: true });
   if (bytes.length % 2) throw new JhwpError("이 문서는 읽을 수 없습니다.");
   const element = document.createElement("div");
-  element.textContent = "읽기 화면 ".repeat(400);
-  return { element, missing: window.formulas ? { equation: 3 } : {}, destroy() { window.destroyed = (window.destroyed ?? 0) + 1; } };
+  const pages = [3, 4, 1, 2, 3].map(n => {
+    const sheet = document.createElement("section");
+    sheet.textContent = n + "쪽 " + "읽기 화면 ".repeat(400);
+    element.append(sheet);
+    return sheet;
+  });
+  return { element, pages, numbers: [3, 4, 1, 2, 3], missing: window.formulas ? { equation: 3 } : {}, destroy() { window.destroyed = (window.destroyed ?? 0) + 1; } };
 }`;
 
 (async () => {
@@ -38,8 +43,30 @@ export async function open(bytes) {
     await page.goto(server.url);
     await pick("신청서.hwpx", even);
     await page.waitForSelector("#reading:not([hidden])");
-    assert(await page.textContent("#docName") === "신청서.hwpx" && await page.isVisible("#originalBtn") && !await page.isVisible("#viewerTools") && !await page.isVisible("#empty"), "a document jhwp opens is shown for reading");
+    assert(await page.textContent("#docName") === "신청서.hwpx" && await page.isVisible("#originalBtn") && !await page.isVisible("#readingBtn") && !await page.isVisible("#zoomIn") && !await page.isVisible("#empty"), "a document jhwp opens is shown for reading");
     assert(await page.evaluate(() => document.getElementById("viewer").scrollWidth <= innerWidth) && !wasm.length, "it fits the width and downloads no WASM");
+    const label = () => page.textContent("#pageLabel");
+    assert(await label() === "3쪽 · 1 / 5", `the page is shown, with the printed number if it differs (${await label()})`);
+    await page.tap("#pageLabel");
+    await page.fill("#pageInput", "9");
+    await page.tap("#pageForm .primary");
+    assert(await page.isVisible("#pageError"), "a page that is not there is refused");
+    await page.fill("#pageInput", "3");
+    await page.tap("#pageForm .primary");
+    await page.waitForFunction(() => document.getElementById("pageLabel").textContent === "3쪽 · 5 / 5");
+    assert(!await page.isVisible("#pageDialog"), "a number used twice means the one in the longer run");
+    await page.tap("#pageLabel");
+    await page.fill("#pageInput", "4");
+    await page.tap("#pageForm .primary");
+    await page.waitForFunction(() => document.getElementById("pageLabel").textContent === "4쪽 · 2 / 5");
+    await page.tap("#originalBtn");
+    await original();
+    await page.waitForFunction(() => document.getElementById("pageLabel").textContent.startsWith("2 /"));
+    assert(await page.isVisible("#readingBtn") && await page.isVisible("#zoomIn"), "the original look opens at the page being read");
+    await page.tap("#readingBtn");
+    await page.waitForFunction(() => !document.getElementById("reading").hidden && document.getElementById("pageLabel").textContent === "4쪽 · 2 / 5");
+    assert(true, "and back again");
+    await page.evaluate(() => { window.destroyed = 0; });
     await page.tap("#originalBtn");
     await original();
     assert(await page.isVisible("#viewerTools") && !await page.isVisible("#reading") && !await page.isVisible("#originalBtn") && await page.evaluate(() => window.destroyed) === 1 && wasm.length === 1, "the original look replaces it and then downloads the engine");

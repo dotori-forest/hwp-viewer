@@ -49,13 +49,13 @@
         <div id="readingBody"></div>
       </article>
     </div>
-    <button type="button" id="originalBtn" class="btn original-btn" hidden>원본 모양으로 보기</button>
     <div id="viewerTools" class="viewer-tools" role="group" aria-label="쪽과 확대" hidden>
-      <span id="pageLabel" class="tool-label" aria-label="현재 쪽"></span>
-      <span class="tool-divider"></span>
+      <button type="button" id="pageLabel" class="tool-label tool-text" title="쪽 이동"></button>
       <button type="button" id="zoomOut" class="tool-btn" aria-label="축소"><span data-icon="minus"></span></button>
       <span id="zoomLabel" class="tool-label"></span>
       <button type="button" id="zoomIn" class="tool-btn" aria-label="확대"><span data-icon="plus"></span></button>
+      <button type="button" id="originalBtn" class="tool-text" hidden>원본 모양</button>
+      <button type="button" id="readingBtn" class="tool-text" hidden>읽기 모양</button>
     </div>
   </main>
 
@@ -66,6 +66,16 @@
       <label class="password-field"><span class="sr-only">비밀번호</span><input type="password" id="password-input" placeholder="비밀번호" autocomplete="off" spellcheck="false"></label>
       <p id="password-error" class="password-error" role="alert" hidden>비밀번호가 맞지 않습니다. 다시 입력해 주세요.</p>
       <div class="confirmation-actions"><button id="password-cancel" type="button">취소</button><button id="password-submit" type="submit" disabled>열기</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="pageDialog" class="sheet-dialog page-dialog" aria-labelledby="pageTitle">
+    <form id="pageForm" method="dialog">
+      <h2 id="pageTitle">쪽 이동</h2>
+      <p id="pageHint"></p>
+      <label class="password-field"><span class="sr-only">쪽 번호</span><input id="pageInput" inputmode="numeric" pattern="[0-9]*" autocomplete="off" enterkeyhint="go"></label>
+      <p id="pageError" class="password-error" role="alert" hidden>그 번호의 쪽이 없습니다.</p>
+      <div class="confirmation-actions"><button id="pageCancel" type="button">취소</button><button type="submit" class="primary">이동</button></div>
     </form>
   </dialog>
 

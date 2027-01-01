@@ -2,8 +2,9 @@
 import assert from "node:assert";
 import { canOpen, detectFormat } from "../../src/jhwp/index.js";
 import { paragraph, text, walk } from "../../src/jhwp/model.js";
-import { compare, compareLines } from "./compare.mjs";
+import { compare, compareLines, overLimit } from "./compare.mjs";
 import { safeAddress } from "../../src/jhwp/hwpx.js";
+import { findPages } from "../../src/jhwp/pages.js";
 import { createCounter, formatNumber } from "../../src/jhwp/numbering.js";
 import { inflate, openZip } from "../../src/jhwp/zip.js";
 import { deflateRawSync } from "node:zlib";
@@ -24,6 +25,7 @@ assert.deepEqual(compare(want, doc(line("첫문단"), line("끝"))), { body: { t
 assert.deepEqual(compareLines(["가나", "다라"], ["가나", "다라", "다라"]), { total: 4, missing: 0, extra: 2, moved: 0 });
 assert.deepEqual(compareLines(["가나", "다라", "마바"], ["다라", "마바", "가나"]), { total: 6, missing: 0, extra: 0, moved: 2 });
 assert.deepEqual(compareLines(["가나다라"], ["가나", "다마"]), { total: 4, missing: 1, extra: 1, moved: 0 });
+assert.deepEqual(overLimit([["가", { total: 100, missing: 1 }], ["나", { total: 1000, missing: 11 }], ["다", { total: 3, missing: 1 }], ["라", { total: 0, missing: 0 }], ["마", { total: 50, missing: 50 }]]).map(([name]) => name), ["마", "다", "나"]); // exactly 1% passes
 console.log("ok - reading order; lost, repeated, moved and split text");
 
 const xml = parseXml(`<?xml version="1.0"?><hp:p a='1&amp;2'><hp:t>가&lt;<hp:tab/>나<![CDATA[<b>]]></hp:t><!-- x --></hp:p>`).children[0];
@@ -47,6 +49,19 @@ console.log("ok - automatic numbers");
 for (const good of ["https://example.com/a", "http://example.com/", "mailto:a@example.com", "tel:0212345678"]) assert.ok(safeAddress(good), good);
 for (const bad of ["javascript:alert(1)", " JavaScript:alert(1)", "java\nscript:alert(1)", "data:text/html,x", "file:///C:/x", "vbscript:x", "#x", ""]) assert.ok(!safeAddress(bad), bad);
 console.log("ok - only safe addresses");
+
+// Lines are { top, first character }; the text area is 1000 high.
+const at = (...tops) => ({ lines: tops.map(([top, char = 0]) => ({ at: top, size: 100, char })), tables: [] });
+const pagesOf = (...paragraphs) => findPages([{ height: 1000, number: 0, paragraphs }]);
+const placed = found => found.starts[0].map(p => [p.page, ...p.cuts.map(c => `${c.char}>${c.page}`), ...(p.end ? [`end ${p.end}`] : [])].join(" "));
+assert.deepEqual(placed(pagesOf(at([0]), at([800]), at([0]), { ...at([0]), starts: "page" })), ["0", "0", "1", "2"]);
+assert.deepEqual(placed(pagesOf(at([800], [900, 20], [0, 40], [100, 60]))), ["0 40>1"]);
+assert.deepEqual(placed(pagesOf(at([800]), at([890]), at([880]), at([0]))), ["0", "0", "0", "1"]); // squeezed in at the bottom
+const tall = { height: 900, rows: Array.from({ length: 25 }, () => ({ height: 100 })), split: "cell", inLine: false, offset: 0 };
+assert.deepEqual(placed(pagesOf(at([0]), { ...at([500]), tables: [tall] }, at([100]))), ["0", "0 end 2", "3"]);
+assert.deepEqual(findPages([{ height: 1000, number: 0, paragraphs: [at([0]), at([0])] }, { height: 1000, number: 1, paragraphs: [at([0]), { ...at([500]), number: 7 }] }]).numbers, [1, 7]);
+assert.equal(pagesOf(at([0]), { lines: [], tables: [] }), null); // never laid out
+console.log("ok - pages from saved line positions");
 
 const bomb = deflateRawSync(Buffer.alloc(50_000_000));
 await assert.rejects(inflate(bomb, "deflate-raw", 1_000_000), e => e.message.includes("너무 커서") && !e.handOff);

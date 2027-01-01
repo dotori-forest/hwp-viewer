@@ -2,9 +2,12 @@
 // -> HTML. It keeps reading order and meaning, not page or line positions.
 // Lengths are in points, colours "#rrggbb"; whatever is absent is the default.
 //
-// Document  { format: "hwpx" | "hwp", sections: Section[], images: Map<ref, () => Promise<Uint8Array>> }
+// Document  { format: "hwpx" | "hwp", sections: Section[], images: Map<ref, () => Promise<Uint8Array>>, pages }
+//   pages is { count, numbers }: the printed number of every page, or null when unknown
 // Section   { blocks: Paragraph[], headers: Paragraph[][], footers: Paragraph[][] }
 // Paragraph { type: "paragraph", marker?: string, style?: ParagraphStyle, inlines: Inline[] }
+//   Those of the body also have page, its index, endPage when a table in it ends on a
+//   later one, and continued: true for the rest of a paragraph cut at the end of a page.
 //   marker is a number or bullet the program generates; it is never part of the text.
 // ParagraphStyle { align?: "center" | "right", left?, indent?, outline?: 0-based level }
 // Inline, in reading order:

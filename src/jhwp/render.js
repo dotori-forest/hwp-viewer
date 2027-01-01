@@ -115,7 +115,7 @@ export function render(doc, { scroller = null } = {}) {
 
   function paragraph(p, add, look) {
     const length = p.inlines.reduce((n, i) => n + (i.type === "text" ? i.text.trim().length : 0), 0);
-    const heading = p.style?.outline !== undefined && length > 0 && length <= 60 && !look.table;
+    const heading = p.style?.outline !== undefined && length > 0 && length <= 60 && !look.table && !p.continued;
     let line = null;
     let drawn = false;
     const start = () => {
@@ -171,8 +171,9 @@ export function render(doc, { scroller = null } = {}) {
     floating.forEach(add);
   }
 
-  // Returns the typed bullet, which gets a width of its own. Indents shrink with the screen. What starts with a number or a bullet hangs, so
-  // the following lines stand under the text and not under the bullet.
+  // Returns the typed bullet, which gets a width of its own. Indents shrink with the
+  // screen. What starts with a number or a bullet hangs, so the following lines stand
+  // under the text and not under the bullet.
   function indent(p, start, look) {
     const { left = 0, indent: first = 0, align } = p.style ?? {};
     const index = p.inlines.findIndex(i => i.type !== "text" || i.text.trim());
@@ -190,16 +191,16 @@ export function render(doc, { scroller = null } = {}) {
       start().append(marker);
     }
     if (align) return null;
-    const typed = p.marker ? null : lead.trimStart().match(BULLET)?.[0];
+    const typed = p.marker || p.continued ? null : lead.trimStart().match(BULLET)?.[0];
     const bullet = p.marker ?? typed;
     const hang = bullet ? size * widthOf(bullet.trim()) + .35 : clamp(0, -first / look.base, 1.5);
     const before = clamp(0, left / look.base * .6 + spaces * .3, look.table ? .8 : 2.4);
-    const opening = bullet ? 0 : clamp(0, first / look.base, 1);
+    const opening = bullet || p.continued ? 0 : clamp(0, first / look.base, 1);
     const own = typed ? { inline: p.inlines[index], text: typed, width: hang } : null;
     if (before + hang < .1 && opening < .1) return own;
     const { style } = start();
     if (before + hang >= .1) style.paddingLeft = em(before + hang);
-    if (!bullet && (hang || opening)) style.textIndent = em(opening - hang);
+    if (!bullet && !p.continued && (hang || opening)) style.textIndent = em(opening - hang);
     return own;
   }
 
@@ -362,12 +363,34 @@ export function render(doc, { scroller = null } = {}) {
     return el;
   }
 
-  for (const section of doc.sections) {
-    const el = make("section");
-    blocks(section.blocks, el, body);
-    if (el.firstChild) element.append(el);
+  // One sheet for every page of the original, as long as its text needs. A table that
+  // runs over pages is not cut: its sheet stands for all of them.
+  const { numbers, count } = doc.pages;
+  const pages = [];
+  const sheets = [];
+  for (const p of doc.sections.flatMap(section => section.blocks)) {
+    let sheet = sheets.at(-1);
+    if (!sheet || p.page > sheet.to) {
+      for (let blank = sheet ? sheet.to + 1 : 0; blank < p.page; blank++) sheets.push({ from: blank, to: blank, list: [] });
+      sheets.push(sheet = { from: p.page, to: p.page, list: [] });
+    }
+    sheet.list.push(p);
+    sheet.to = Math.max(sheet.to, p.endPage ?? 0);
   }
-  return { element, missing, destroy: pictures.stop };
+  const last = sheets.at(-1);
+  if (last) last.to = Math.max(last.to, count - 1);
+  for (const { from, to, list } of sheets) {
+    const el = make("section", "jhwp-page");
+    blocks(list, el, body);
+    if (numbers) {
+      const label = `${numbers[from]}${to > from ? `–${numbers[to]}` : ""}쪽`;
+      el.setAttribute("aria-label", label);
+      el.append(make("p", "jhwp-page-number", label));
+    }
+    for (let i = from; i <= to; i++) pages.push(el);
+    element.append(el);
+  }
+  return { element, missing, pages, numbers, destroy: pictures.stop };
 }
 
 // Floated into the indent, so a line never breaks between a bullet and its text.

@@ -7,16 +7,23 @@ import { walk } from "../../src/jhwp/model.js";
 const normal = s => s.normalize("NFC").replace(/[\s\u00a0\u200b\u3000\ufeff\ufffc]+/g, "");
 
 export function outline(doc) {
+  let start = 0; // the line of the last paragraph that stands in the body itself
   const out = { lines: { body: [], note: [], margin: [] }, tables: 0, images: 0, textboxes: 0, placeholders: {} };
   walk(doc, (node, place) => {
     if (node.type === "paragraph") {
       const line = normal(node.inlines.map(i => (i.type === "text" ? i.text : "")).join(""));
-      if (line) out.lines[place].push(line);
+      // A paragraph cut at the end of a page is still one.
+      if (node.continued) out.lines.body[start] += line;
+      else if (line || node.page !== undefined) {
+        if (node.page !== undefined) start = out.lines.body.length;
+        out.lines[place].push(line);
+      }
     } else if (node.type === "table") out.tables++;
     else if (node.type === "image") out.images++;
     else if (node.type === "textbox") out.textboxes++;
     else if (node.type === "placeholder") out.placeholders[node.what] = (out.placeholders[node.what] ?? 0) + 1;
   });
+  for (const place in out.lines) out.lines[place] = out.lines[place].filter(Boolean);
   return out;
 }
 
@@ -65,6 +72,13 @@ function outOfOrder(matched) {
   const lines = matched.length - ends.length;
   return matched.length ? Math.round(lines * size(matched.map(m => ({ length: m[1] }))) / matched.length) : 0;
 }
+
+// Documents that lost more than the limit of their own text, worst first: a whole lost
+// document can hide in the total. rows: [name, { total, missing }][]. Nothing is left out
+// for being short, so total has to be shown next to the share.
+export const overLimit = (rows, limit = 0.01) => rows
+  .filter(([, r]) => r.missing > r.total * limit)
+  .sort(([, a], [, b]) => b.missing / b.total - a.missing / a.total || b.missing - a.missing);
 
 export function compare(want, got) {
   const [a, b] = [outline(want), outline(got)];
