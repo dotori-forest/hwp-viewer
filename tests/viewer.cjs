@@ -23,6 +23,8 @@ function assert(cond, msg) { if (!cond) { console.error("FAIL:", msg); process.e
   const outside = [];
   page.on("pageerror", e => errors.push(e.message));
   page.on("console", m => m.type() === "error" && errors.push(m.text()));
+  const engineRequests = [];
+  page.on("request", r => /\.wasm|rhwp\.js|\.woff2/.test(r.url()) && engineRequests.push(r.url()));
   page.on("request", r => !r.url().startsWith(server.url) && !/^(data|blob):/.test(r.url()) && outside.push(r.url()));
   const shot = async name => { if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, `${engine}-${name}.png`) }); };
 
@@ -43,6 +45,9 @@ function assert(cond, msg) { if (!cond) { console.error("FAIL:", msg); process.e
   await page.goto(server.url);
   await shot("start");
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= screen.width), "start screen fits the width");
+  await page.evaluate(() => navigator.serviceWorker?.ready.then(() => 1));
+  await page.waitForTimeout(300);
+  assert(!engineRequests.length, "the engine is not downloaded before a document needs it");
 
   for (const ext of ["hwp", "hwpx"]) {
     await page.setInputFiles("#fileInput", { name: `신청서.${ext}`, mimeType: "application/octet-stream", buffer: samples[ext] });

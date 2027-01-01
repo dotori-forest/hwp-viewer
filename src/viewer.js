@@ -1,6 +1,7 @@
 import { applyIcons } from "../vendor/lucide/icons.js";
 import { decodePayload } from "./clipboardPayload.js";
 import { DocumentError, loadEngine, openHwp, watchProgress } from "./hwpDocument.js";
+import * as jhwp from "./jhwp/index.js";
 import { createPasswordDialog } from "./passwordDialog.js";
 import { safeSvg } from "./safeSvg.js";
 
@@ -14,6 +15,7 @@ applyIcons();
 const askPassword = createPasswordDialog();
 
 let current = null;
+let source = null; // { bytes, name } while "원본 모양으로 보기" is offered
 let observer = null;
 let zoom = 0;
 let opening = false;
@@ -37,14 +39,16 @@ function setBusy(text) {
 watchProgress(value => { $("busyBar").style.width = `${Math.round(value * 100)}%`; });
 
 // ---------- opening ----------
-async function open(bytes, name) {
+async function open(bytes, name, asOriginal = false) {
   if (opening) return;
   opening = true;
   say("");
+  offerOriginal(null);
   $("manualPaste").hidden = true;
   $("manualText").value = "";
-  setBusy("뷰어를 준비하는 중… (처음 한 번 약 10MB)");
   try {
+    if (!asOriginal && jhwp.canOpen(bytes)) return await openReading(bytes, name);
+    setBusy("뷰어를 준비하는 중… (처음 한 번 약 10MB)");
     await loadEngine().catch(() => {}); // openHwp reports the failure
     setBusy("문서를 여는 중…");
     await new Promise(resolve => setTimeout(resolve, 50)); // let the card paint before the parser blocks
@@ -61,10 +65,37 @@ async function open(bytes, name) {
   } catch (error) {
     if (!(error instanceof DocumentError)) console.error(error);
     say(error instanceof DocumentError ? error.message : "문서를 여는 중 문제가 생겼습니다. 페이지를 새로고침한 뒤 다시 시도해 주세요.");
+    if (asOriginal) offerOriginal({ bytes, name });
   } finally {
     setBusy("");
     opening = false;
   }
+}
+
+// jhwp opens the document for reading; the original look is one tap away.
+async function openReading(bytes, name) {
+  setBusy("문서를 여는 중…");
+  await new Promise(resolve => setTimeout(resolve, 50));
+  try {
+    const { element, destroy } = await jhwp.open(bytes);
+    closeDocument();
+    current = { name, destroy };
+    $("reading").replaceChildren(element);
+    $("reading").hidden = false;
+    showBar();
+    viewer.scrollTo(0, 0);
+  } catch (error) {
+    if (!(error instanceof jhwp.JhwpError)) console.error(error);
+    if (current) closeDocument(); // so the message and its button are on screen
+    say(`${error instanceof jhwp.JhwpError ? error.message : "문서를 읽는 중 문제가 생겼습니다."} ‘원본 모양으로 보기’로 열 수 있습니다.`);
+  }
+  offerOriginal({ bytes, name });
+}
+
+function offerOriginal(next) {
+  source = next;
+  $("originalBtn").hidden = !next || !current;
+  $("tryOriginalBtn").hidden = !next || !!current;
 }
 
 async function openFile(file) {
@@ -80,12 +111,17 @@ async function openText(text) {
 }
 
 // ---------- showing ----------
-function show(next) {
-  current?.destroy();
-  current = next;
-  $("docName").textContent = document.title = next.name;
-  for (const id of ["docChip", "openBtn", "viewerTools"]) $(id).hidden = false;
+function showBar() {
+  $("docName").textContent = document.title = current.name;
+  for (const id of ["docChip", "openBtn"]) $(id).hidden = false;
   $("empty").hidden = true;
+}
+
+function show(next) {
+  closeDocument();
+  current = next;
+  showBar();
+  $("viewerTools").hidden = false;
 
   pages.replaceChildren(...Array.from({ length: next.pageCount }, (_, i) => {
     const { width, height } = next.pageSize(i);
@@ -130,7 +166,9 @@ function closeDocument() {
   pages.replaceChildren();
   current?.destroy();
   current = null;
-  for (const id of ["docChip", "openBtn", "viewerTools"]) $(id).hidden = true;
+  $("reading").replaceChildren();
+  offerOriginal(null);
+  for (const id of ["docChip", "openBtn", "viewerTools", "reading"]) $(id).hidden = true;
   $("empty").hidden = false;
   document.title = TITLE;
   say("");
@@ -176,6 +214,7 @@ $("pasteBtn").addEventListener("click", async () => {
   }
   await openText(text);
 });
+for (const id of ["originalBtn", "tryOriginalBtn"]) $(id).addEventListener("click", () => open(source.bytes, source.name, true));
 for (const id of ["openBtn", "pickBtn"]) $(id).addEventListener("click", () => $("fileInput").click());
 $("fileInput").addEventListener("change", async event => {
   const [file] = event.target.files;
@@ -221,5 +260,4 @@ function dropAddressPayload() {
 addEventListener("hashchange", dropAddressPayload);
 dropAddressPayload();
 
-loadEngine().catch(error => console.warn("engine", error)); // start early; opening retries
 navigator.serviceWorker?.register("sw.js").catch(error => console.warn("sw", error));

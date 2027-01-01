@@ -19,7 +19,7 @@ let progress = 0;
 let onProgress = () => {};
 const setProgress = value => { progress = value; onProgress(value); };
 
-// Starts the download once; a failed attempt can be retried.
+// Downloads 9MB, so only when a document needs it. A failed attempt can be retried.
 export function loadEngine() {
   engine ??= (async () => {
     const [rhwp, response] = await Promise.all([
@@ -39,6 +39,8 @@ export function loadEngine() {
     const fonts = [400, 700].map(weight => document.fonts.load(`${weight} 16px "Nanum Myeongjo"`, "가"));
     await rhwp.default({ module_or_path: new Response(counted, { headers: { "content-type": "application/wasm" } }) });
     await Promise.allSettled(fonts);
+    // Kept on the device only once it was needed, so a later visit works offline.
+    navigator.serviceWorker?.ready.then(({ active }) => active.postMessage("keep-engine"));
     return rhwp;
   })().catch(error => {
     engine = null;
