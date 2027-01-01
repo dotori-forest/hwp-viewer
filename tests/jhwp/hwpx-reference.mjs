@@ -51,7 +51,7 @@ export function parseXml(xml) {
 const kids = (node, name) => node.children.filter(c => c.name === name);
 const kid = (node, name) => node.children.find(c => c.name === name);
 const SHAPES = new Set(["rect", "ellipse", "arc", "polygon", "curve", "line", "connectLine", "container", "unknownObject", "textart"]);
-const SPECIAL = { tab: "\t", lineBreak: "\n", nbSpace: "\u00a0", fwSpace: " ", hyphen: "-" };
+const SPECIAL = { tab: "\t", lineBreak: "\n", nbSpace: "\u00a0", fwSpace: " ", hypen: "\u00ad", hyphen: "\u00ad" };
 
 export function readHwpx(bytes) {
   const files = unzip(bytes);
@@ -74,6 +74,7 @@ function readSection(sec) {
   }
   function inline(node, out) {
     const { name } = node;
+    if (name === "deleteBegin" || name === "deleteEnd") { deleted = name === "deleteBegin"; return; }
     if (deleted && name !== "t") return;
     if (name === "t") {
       let text = "";
@@ -98,7 +99,10 @@ function readSection(sec) {
       const box = kid(node, "drawText");
       if (box) out.push({ type: "textbox", blocks: list(kid(box, "subList")), ...caption(node) });
       else if (name !== "container") out.push({ type: "placeholder", what: "drawing", ...caption(node) });
-      if (name === "container") node.children.forEach(c => typeof c !== "string" && c.name !== "caption" && inline(c, out));
+      if (name === "container") {
+        node.children.forEach(c => typeof c !== "string" && c.name !== "caption" && inline(c, out));
+        if (kid(node, "caption")) out.push({ type: "textbox", blocks: caption(node).caption });
+      }
     } else if (name === "switch") {
       const pick = kid(node, "case") ?? kid(node, "default"); // the same object saved twice
       pick?.children.forEach(c => typeof c !== "string" && inline(c, out));

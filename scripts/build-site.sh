@@ -14,7 +14,7 @@ cp -r icons fonts vendor src "$out/"
 hash() { cat "$@" | sha256sum | cut -c1-10; }
 engine="$(hash vendor/rhwp/rhwp.js vendor/rhwp/rhwp_bg.wasm)"
 fonts="$(hash fonts/*.woff2)"
-app="$(hash src/*.js src/jhwp/*.js src/*.css vendor/lucide/icons.js vendor/rhwp/rhwp.js fonts/*.woff2)"
+app="$(hash src/*.js src/jhwp/*.js src/*.css src/jhwp/*.css vendor/lucide/icons.js vendor/rhwp/rhwp.js fonts/*.woff2)"
 sed -i -E "s#(vendor/rhwp/rhwp(\.js|_bg\.wasm))\"#\1?v=$engine\"#g" "$out/src/hwpDocument.js"
 sed -i -E "s#(from \"\.{1,2}/[^\"?]+\.js)\"#\1?v=$app\"#g" "$out"/src/*.js "$out"/src/jhwp/*.js
 sed -i -E "s#(nanum-myeongjo[a-z-]*\.woff2)\"#\1?v=$fonts\"#g" "$out/src/viewer.css"
@@ -35,7 +35,7 @@ grep -q "버전 <span>[0-9]" "$out/index.html"
 # fonts only once they were needed.
 assets=()
 engine_files=()
-for f in src/*.js src/jhwp/*.js src/*.css vendor/lucide/icons.js; do assets+=("\"$f?v=$app\""); done
+for f in src/*.js src/jhwp/*.js src/*.css src/jhwp/*.css vendor/lucide/icons.js; do assets+=("\"$f?v=$app\""); done
 for f in fonts/*.woff2; do engine_files+=("\"$f?v=$fonts\""); done
 for f in icons/*.png; do assets+=("\"$f?v=$icons\""); done
 assets+=("\"manifest.webmanifest?v=$manifest\"")

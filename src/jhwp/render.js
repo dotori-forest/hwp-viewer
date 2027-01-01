@@ -1,0 +1,469 @@
+// The document model -> HTML that flows with the width of the screen. Everything a
+// document says goes in through the DOM API as text, never as markup.
+import { TO_RIGHT } from "./model.js";
+import { framedNumber, parts } from "./symbols.js";
+
+const MISSING = { equation: "수식", chart: "차트", ole: "지원하지 않는 그림", video: "동영상", drawing: "지원하지 않는 그림", picture: "지원하지 않는 그림" };
+const NOTES = { footnote: "각주", endnote: "미주", memo: "메모" };
+const PHONE = 23; // what fits across a phone, in the em of a table
+
+const make = (tag, className, ...content) => {
+  const el = document.createElement(tag);
+  if (className) el.className = className;
+  el.append(...content);
+  return el;
+};
+// "1. ", "가) ", "□ ", "** " at the start of a line, with the space after it.
+const BULLET = /^(?:\*{1,3}|[^\p{L}\p{N}\s"'“‘([{<〈《「『【*~+=]|[ㅇoO]|[①-⑳㉠-㉻]|[([<]?(?:\d{1,2}|[가-하]|[a-zA-Z])[.)\]>])\s+/u;
+const clamp = (low, value, high) => Math.min(high, Math.max(low, value));
+const em = value => `${Math.round(value * 100) / 100}em`;
+
+// ---------- what a part of the document holds ----------
+const hasText = p => p.inlines.some(i => i.type !== "text" ? i.type !== "table" || i.cells.length : i.text.trim());
+const plain = i => i.type === "placeholder" && i.plain && !i.caption?.length;
+const isBlank = p => !p.marker && p.inlines.every(i =>
+  (i.type === "text" ? !i.text.trim() : i.type === "textbox" ? !i.caption?.length && i.blocks.every(isBlank) : plain(i)));
+const allBlank = blocks => blocks.every(isBlank);
+
+// Rough width in em: Hangul and Chinese characters 1, the rest about half.
+const widthOf = text => {
+  let sum = 0;
+  for (const c of text) sum += c.charCodeAt(0) >= 0x1100 ? 1 : /[ .,:;'|!()[\]{}]/.test(c) ? .32 : .58;
+  return sum;
+};
+
+// How large letters are drawn, 1 being the usual size. Extremes are drawn in.
+const sizeIn = (style, base, inTable) => clamp(inTable ? .9 : .82, (style?.size ?? base) / base, inTable ? 1.35 : 1.6);
+
+// { word, line, length }: the widest word and line in em and the amount of text.
+function measure(blocks, base) {
+  const out = { word: 0, line: 0, length: 0 };
+  const grow = (word, line = word) => { out.word = Math.max(out.word, word); out.line = Math.max(out.line, line); };
+  for (const p of blocks) {
+    let text = p.marker ? `${p.marker} ` : "";
+    let big = 0; // the largest letters of the paragraph
+    for (const i of p.inlines) {
+      if (i.type === "text" || i.type === "number" || i.type === "control") {
+        text += i.text;
+        if (i.text.trim()) big = Math.max(big, sizeIn(i.style, base, true) * (i.style?.bold ? 1.06 : 1));
+      }
+      else if (i.type === "placeholder" && !plain(i)) text += "[수식]";
+      else if (i.type === "image") grow(Math.min(i.width / 11, 10));
+      else if (i.type === "table") grow(i.cells.length > 1 ? 14 : 8, 20);
+      else if (i.type === "textbox") { const inner = measure(i.blocks, base); grow(inner.word, inner.line); out.length += inner.length; }
+    }
+    out.length += text.length;
+    for (const line of text.split("\n")) grow(Math.max(...line.split(/\s+/).map(widthOf)) * (big || 1), widthOf(line.trim()) * (big || 1));
+  }
+  return out;
+}
+
+// The size most of the text has, in and outside tables: 1em in each.
+function usualSizes(doc) {
+  const seen = { body: new Map(), table: new Map() };
+  const count = (blocks, place) => {
+    for (const p of blocks) for (const i of p.inlines) {
+      if (i.type === "text") {
+        if (i.style?.size) seen[place].set(i.style.size, (seen[place].get(i.style.size) ?? 0) + i.text.trim().length);
+      } else if (i.type === "table") for (const cell of i.cells) count(cell.blocks, i.cells.length > 1 ? "table" : place);
+      else if (i.type === "textbox") count(i.blocks, place);
+    }
+  };
+  for (const section of doc.sections) count(section.blocks, "body");
+  const most = map => [...map].reduce((best, next) => (next[1] > best[1] ? next : best), [0, 0])[0];
+  const body = most(seen.body) || most(seen.table) || 10;
+  return { body, table: most(seen.table) || body };
+}
+
+// ---------- colours ----------
+const light = hex => {
+  const [r, g, b] = [1, 3, 5].map(at => (parseInt(hex.slice(at, at + 2), 16) / 255) ** 2.2);
+  return .2126 * r + .7152 * g + .0722 * b;
+};
+const contrast = (a, b) => { const [x, y] = [light(a), light(b)]; return (Math.max(x, y) + .05) / (Math.min(x, y) + .05); };
+// The document's colour if it can be read on its background, or black or white.
+function readable(color, background) {
+  if (color && contrast(color, background) >= 3) return color;
+  return light(background) < .22 ? "#ffffff" : null;
+}
+
+// ---------- the document ----------
+export function render(doc, { scroller = null } = {}) {
+  const sizes = usualSizes(doc);
+  const missing = {};
+  const pictures = createPictures(doc.images, scroller);
+  const element = make("div", "jhwp");
+  const body = { base: sizes.body, paper: "#ffffff", table: false };
+
+  const mark = what => {
+    missing[what] = (missing[what] ?? 0) + 1;
+    return make("span", "jhwp-missing", `[${MISSING[what]}]`);
+  };
+
+  function blocks(list, parent, look) {
+    let gap = false; // empty paragraphs become one small gap
+    const add = el => {
+      if (gap && parent.lastChild) el.classList.add("jhwp-gap");
+      gap = false;
+      parent.append(el);
+    };
+    for (const p of list) {
+      if (isBlank(p)) gap = true;
+      else paragraph(p, add, look);
+    }
+  }
+
+  function paragraph(p, add, look) {
+    const length = p.inlines.reduce((n, i) => n + (i.type === "text" ? i.text.trim().length : 0), 0);
+    const heading = p.style?.outline !== undefined && length > 0 && length <= 60 && !look.table;
+    let line = null;
+    let drawn = false;
+    const start = () => {
+      if (line) return line;
+      line = make(heading ? `h${Math.min(6, p.style.outline + 2)}` : "p", "jhwp-p");
+      if (p.style?.align) line.classList.add(`jhwp-${p.style.align}`);
+      return line;
+    };
+    const finish = () => {
+      if (!line) return;
+      // Spaces left over around a table or picture are not a line of their own.
+      if (line.textContent.trim() || line.querySelector("img, .jhwp-picture")) { rightColumn(line); add(line); }
+      line = null;
+    };
+    // What floats beside the text must not cut a sentence in two: it follows the paragraph.
+    const floating = [];
+    const block = (el, i) => {
+      if (!el) return;
+      if (i.inLine === false && line) return !onlyMarker(line) && line.textContent.trim() ? floating.push(el) : add(el);
+      finish();
+      add(el);
+    };
+
+    const bullet = indent(p, start, look);
+    for (const i of p.inlines) {
+      if (i.type === "text" && bullet?.inline === i) {
+        const sign = make("span", "jhwp-typed");
+        hanging(sign, bullet.width);
+        start().append(sign);
+        addText({ ...i, text: bullet.text }, sign, look);
+        addText({ ...i, text: i.text.trimStart().slice(bullet.text.length) }, line, look);
+      } else if (i.type === "text") addText(i, start(), look);
+      else if (i.type === "number") start().append(make("span", "jhwp-number", i.text));
+      else if (i.type === "control") start().append(control(i));
+      else if (i.type === "note") start().append(make("sup", "jhwp-missing", `[${NOTES[i.kind]}${i.number ? ` ${i.number}` : ""}]`));
+      else if (i.type === "image") {
+        const el = picture(i);
+        if (i.inLine && !i.caption?.length) start().append(el);
+        else block(captioned(el, i, look), i);
+      } else if (i.type === "table") block(captioned(table(i, look), i, look), i);
+      else if (i.type === "textbox") block(captioned(allBlank(i.blocks) ? null : box(i.blocks, i, look), i, look), i);
+      else if (i.type === "placeholder") {
+        if (i.what === "equation") start().append(mark("equation"));
+        else if (i.what !== "drawing") block(captioned(make("p", "jhwp-p", mark(i.what)), i, look), { inLine: false });
+        else if (!plain(i)) { // one mark for a picture made of many pieces
+          const el = drawn ? null : make("p", "jhwp-p", mark("drawing"));
+          drawn = true;
+          if (el || i.caption?.length) block(captioned(el, i, look), { inLine: false });
+        }
+      }
+    }
+    finish();
+    floating.forEach(add);
+  }
+
+  // Returns the typed bullet, which gets a width of its own. Indents shrink with the screen. What starts with a number or a bullet hangs, so
+  // the following lines stand under the text and not under the bullet.
+  function indent(p, start, look) {
+    const { left = 0, indent: first = 0, align } = p.style ?? {};
+    const index = p.inlines.findIndex(i => i.type !== "text" || i.text.trim());
+    const lead = index >= 0 && p.inlines[index].type === "text" ? p.inlines[index].text : "";
+    const spaces = p.inlines.slice(0, Math.max(index, 0)).map(i => i.text).join("").length + (lead.length - lead.trimStart().length);
+    let size = 1;
+    if (p.marker) {
+      // It looks like the text it stands before.
+      const style = p.inlines.find(i => i.type === "text" && i.text.trim())?.style;
+      const marker = make("span", "jhwp-marker");
+      addText({ text: p.marker, style: style && { size: style.size, bold: style.bold, color: style.color } }, marker, look);
+      marker.append(" ");
+      size = sizeIn(style, look.base, look.table);
+      if (!align) hanging(marker, size * widthOf(p.marker) + .35);
+      start().append(marker);
+    }
+    if (align) return null;
+    const typed = p.marker ? null : lead.trimStart().match(BULLET)?.[0];
+    const bullet = p.marker ?? typed;
+    const hang = bullet ? size * widthOf(bullet.trim()) + .35 : clamp(0, -first / look.base, 1.5);
+    const before = clamp(0, left / look.base * .6 + spaces * .3, look.table ? .8 : 2.4);
+    const opening = bullet ? 0 : clamp(0, first / look.base, 1);
+    const own = typed ? { inline: p.inlines[index], text: typed, width: hang } : null;
+    if (before + hang < .1 && opening < .1) return own;
+    const { style } = start();
+    if (before + hang >= .1) style.paddingLeft = em(before + hang);
+    if (!bullet && (hang || opening)) style.textIndent = em(opening - hang);
+    return own;
+  }
+
+  function addText(i, parent, look) {
+    // Typed spaces at the start were turned into the indent.
+    const text = parent.textContent.trim() && !onlyMarker(parent) ? i.text : i.text.trimStart();
+    if (!text) return;
+    const style = i.style ?? {};
+    const shade = style.background && style.background !== look.paper ? style.background : null;
+    const color = readable(style.color, shade ?? look.paper);
+    const ratio = sizeIn(style, look.base, look.table);
+    const css = {};
+    if (Math.abs(ratio - 1) >= .08) css.fontSize = em(ratio);
+    if (color && color !== look.ink) css.color = color;
+    if (shade) css.backgroundColor = shade;
+    const line = [style.underline && "underline", style.strike && "line-through"].filter(Boolean).join(" ");
+    if (line) css.textDecoration = line;
+    if (style.italic) css.fontStyle = "italic";
+    const tag = i.href ? "a" : style.script ?? (style.bold ? "b" : Object.keys(css).length || style.ruby ? "span" : null);
+    let target = parent;
+    if (tag) {
+      target = make(tag, style.ruby ? "jhwp-ruby" : "");
+      if (i.href) Object.assign(target, { href: i.href, target: "_blank", rel: "noopener noreferrer" });
+      if (style.bold && tag !== "b") css.fontWeight = "700";
+      if (style.script) delete css.fontSize;
+      Object.assign(target.style, css);
+      parent.append(target);
+    }
+    if (i.shape) target.append(typedOver(i));
+    // Where every space is a fixed one, lines would break inside words.
+    else appendParts((text.match(/\u00a0/g)?.length ?? 0) > 3 ? text.replaceAll("\u00a0", " ") : text, target);
+  }
+
+  // ---------- boxes and tables ----------
+  function inside(look, fill) {
+    const paper = fill ?? look.paper;
+    return { ...look, paper, ink: light(paper) < .22 ? "#ffffff" : undefined };
+  }
+  const paint = (el, look, fill) => {
+    if (!fill || (fill === look.paper)) return;
+    el.style.backgroundColor = fill;
+    if (light(fill) < .22) el.style.color = "#ffffff";
+    else if (look.ink) el.style.color = "#1d2838";
+  };
+
+  function box(list, { fill, line }, look) {
+    const el = make("div", "jhwp-box");
+    if (line) el.classList.add("jhwp-line");
+    if (fill && fill !== look.paper) el.classList.add("jhwp-filled");
+    paint(el, look, fill);
+    blocks(list, el, inside(look, fill));
+    return el;
+  }
+
+  function table(t, look) {
+    const filled = t.cells.filter(cell => !allBlank(cell.blocks));
+    // Titles are often set in a one-cell table, with thin cells around it as decoration.
+    const thin = cell => cell.width < 20 || cell.height < 14;
+    if (!filled.length && (t.cells.length < 4 || t.cells.every(thin))) return null;
+    if (t.cells.length === 1 || (filled.length === 1 && t.cells.every(cell => cell === filled[0] || thin(cell)))) {
+      const [cell] = filled;
+      const edged = t.cells.some(c => c.borders);
+      return box(cell.blocks, { fill: cell.fill, line: edged }, look);
+    }
+
+    const rows = Math.min(t.rows || Infinity, Math.max(...t.cells.map(cell => cell.row)) + 1);
+    const cols = Math.max(...t.cells.map(cell => cell.col + cell.colSpan));
+    const widths = columnWidths(t, cols);
+    const total = widths.reduce((sum, w) => sum + w, 0);
+    const el = make("table", "jhwp-table");
+    el.style.minWidth = em(total);
+    const group = make("colgroup");
+    for (const w of widths) {
+      const col = make("col");
+      col.style.width = `${Math.round(w / total * 1e4) / 100}%`;
+      group.append(col);
+    }
+    const lines = Array.from({ length: rows }, () => make("tr"));
+    const inner = { ...look, table: true, base: sizes.table };
+    for (const cell of t.cells) {
+      if (cell.row >= rows) continue;
+      const td = make(cell.header ? "th" : "td");
+      if (cell.rowSpan > 1) td.rowSpan = Math.min(cell.rowSpan, rows - cell.row);
+      if (cell.colSpan > 1) td.colSpan = cell.colSpan;
+      if (cell.vertical) td.style.verticalAlign = cell.vertical;
+      for (const [side, line] of Object.entries(cell.borders ?? {})) {
+        if (line) td.style[`border${side[0].toUpperCase()}${side.slice(1)}`] = `${line.width > 1 ? 2 : 1}px solid ${soften(line.color)}`;
+      }
+      paint(td, look, cell.fill);
+      // In a table that scrolls, a line across all of it is read without scrolling.
+      const across = widths.slice(cell.col, cell.col + cell.colSpan).reduce((a, b) => a + b, 0) > PHONE;
+      blocks(cell.blocks, across ? td.appendChild(make("div", "jhwp-across")) : td, inside(inner, cell.fill));
+      lines[cell.row].append(td);
+    }
+    el.append(group, make("tbody", "", ...lines));
+    const scroller = make("div", "jhwp-scroll", el);
+    if (total > PHONE && total <= PHONE * 1.2) scroller.style.fontSize = `${Math.round(150 * PHONE / total) / 10}px`; // a little smaller, it fits
+    else if (total > PHONE) { scroller.tabIndex = 0; scroller.setAttribute("role", "region"); scroller.setAttribute("aria-label", "옆으로 넘겨 보는 표"); }
+    return scroller;
+  }
+
+  // Columns get what their text needs, not the share of a paper page they had.
+  function columnWidths(t, cols) {
+    const need = new Array(cols).fill(0);
+    const want = new Array(cols).fill(0);
+    const wide = [];
+    for (const cell of t.cells) {
+      const { word, line, length } = measure(cell.blocks, sizes.table);
+      const room = length <= 12 ? 7 : length <= 40 ? 8.5 : 10;
+      const size = length || line ? Math.max(Math.min(word, 9), Math.min(line, room)) + .9 : clamp(.3, cell.width / sizes.table, 1.5);
+      if (cell.colSpan === 1) {
+        need[cell.col] = Math.max(need[cell.col], size);
+        want[cell.col] = Math.max(want[cell.col], Math.min(line, 60));
+      } else wide.push([cell, size]);
+    }
+    for (const [cell, size] of wide.sort((a, b) => a[0].colSpan - b[0].colSpan)) {
+      const sum = need.slice(cell.col, cell.col + cell.colSpan).reduce((a, b) => a + b, 0);
+      if (size > sum) for (let c = cell.col; c < cell.col + cell.colSpan; c++) need[c] += (size - sum) / cell.colSpan;
+    }
+    const spare = PHONE - need.reduce((a, b) => a + b, 0);
+    const wish = want.map((w, c) => Math.max(0, w - need[c]));
+    const wishes = wish.reduce((a, b) => a + b, 0);
+    return need.map((w, c) => Math.max(.3, w + (spare > 0 && wishes ? Math.min(spare, wishes) * wish[c] / wishes : 0)));
+  }
+
+  function captioned(el, { caption, captionFirst }, look) {
+    if (!caption?.length || allBlank(caption)) return el;
+    const figure = make("figure", "jhwp-figure");
+    const note = make("figcaption");
+    blocks(caption, note, look);
+    figure.append(...[el, note].filter(Boolean));
+    if (captionFirst) figure.prepend(note);
+    return figure;
+  }
+
+  // ---------- pictures ----------
+  function picture(i) {
+    const el = make("span", "jhwp-picture");
+    const img = make("img");
+    img.alt = i.alt ?? "그림";
+    const { width, height, crop } = i;
+    if (width > 0 && height > 0) {
+      el.classList.add("jhwp-sized");
+      el.style.width = `${Math.round(width * 96 / 72)}px`;
+      el.style.aspectRatio = `${width} / ${height}`;
+    }
+    if (crop) {
+      Object.assign(img.style, {
+        width: `${100 / crop.width}%`, height: `${100 / crop.height}%`,
+        left: `${-100 * crop.left / crop.width}%`, top: `${-100 * crop.top / crop.height}%`,
+      });
+    }
+    if (i.rotate) img.style.transform = `rotate(${i.rotate}deg)`;
+    pictures.add(img, i.ref, () => { el.classList.remove("jhwp-sized"); el.removeAttribute("style"); el.replaceChildren(mark("picture")); });
+    if (i.href) {
+      const link = make("a", "", img);
+      Object.assign(link, { href: i.href, target: "_blank", rel: "noopener noreferrer" });
+      el.append(link);
+    } else el.append(img);
+    return el;
+  }
+
+  for (const section of doc.sections) {
+    const el = make("section");
+    blocks(section.blocks, el, body);
+    if (el.firstChild) element.append(el);
+  }
+  return { element, missing, destroy: pictures.stop };
+}
+
+// Floated into the indent, so a line never breaks between a bullet and its text.
+function hanging(el, width) {
+  el.classList.add("jhwp-hanging");
+  Object.assign(el.style, { minWidth: em(width), marginLeft: em(-width) });
+}
+const onlyMarker = el => el.childNodes.length === 1 && /jhwp-marker\b/.test(el.firstChild.className);
+const soften = color => (light(color) < .1 ? "#8a94a3" : color);
+
+function appendParts(text, parent) {
+  for (const part of parts(text)) parent.append(part.shape ? make("span", `jhwp-frame jhwp-${part.shape}`, part.text) : part);
+}
+
+// Characters typed over each other: a framed number, or one drawn on top of the next.
+function typedOver({ text, shape }) {
+  const number = framedNumber(text);
+  if (number) return make("span", `jhwp-frame jhwp-${number.shape}`, number.text);
+  if (shape !== "overlap") {
+    const el = make("span", `jhwp-frame jhwp-${shape}`);
+    el.append(...parts(text).map(part => part.text ?? part));
+    return el;
+  }
+  const el = make("span", [...text].length > 1 ? "jhwp-overlap" : "");
+  for (const c of text) {
+    const one = make("span");
+    appendParts(c, one);
+    el.append(one);
+  }
+  return el;
+}
+
+function control({ kind, text, checked }) {
+  if (kind === "check") return make("span", "jhwp-control", `${checked ? "☑\ufe0e" : "☐"} ${text}`);
+  if (kind === "radio") return make("span", "jhwp-control", `${checked ? "◉" : "○"} ${text}`);
+  return make("span", "jhwp-control jhwp-field", text || "\u00a0");
+}
+
+// "제목 …… 12": the dots fill the line and the page number stands at its end.
+function rightColumn(line) {
+  const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+  let node;
+  while ((node = walker.nextNode()) && !node.data.includes(TO_RIGHT));
+  if (!node) return;
+  const range = document.createRange();
+  range.setStart(node, node.data.indexOf(TO_RIGHT));
+  range.setEndAfter(line.lastChild);
+  const end = make("span", "jhwp-end");
+  end.append(range.extractContents());
+  const title = make("span", "", ...line.childNodes);
+  for (const part of [title, end]) {
+    const texts = document.createTreeWalker(part, NodeFilter.SHOW_TEXT);
+    while (texts.nextNode()) texts.currentNode.data = texts.currentNode.data.replaceAll(TO_RIGHT, part === end ? "" : " ");
+  }
+  line.append(title, make("span", "jhwp-dots"), end);
+  line.classList.add("jhwp-contents");
+}
+
+// ---------- reading pictures as they come near the screen ----------
+const TYPES = [
+  ["image/png", [0x89, 0x50, 0x4e, 0x47]], ["image/jpeg", [0xff, 0xd8, 0xff]], ["image/gif", [0x47, 0x49, 0x46]], ["image/bmp", [0x42, 0x4d]],
+  ["image/tiff", [0x49, 0x49, 0x2a, 0]], ["image/tiff", [0x4d, 0x4d, 0, 0x2a]], ["image/webp", [0x52, 0x49, 0x46, 0x46]],
+];
+function typeOf(bytes) {
+  const found = TYPES.find(([, magic]) => magic.every((value, i) => bytes[i] === value));
+  if (found) return found[0];
+  // A browser runs no scripts and loads nothing from an SVG shown as a picture.
+  return /<svg[\s>]/.test(new TextDecoder().decode(bytes.subarray(0, 1024))) ? "image/svg+xml" : null;
+}
+
+function createPictures(images, scroller) {
+  const waiting = new Map();
+  const load = async img => {
+    const { ref, fail } = waiting.get(img);
+    waiting.delete(img);
+    observer.unobserve(img);
+    try {
+      const bytes = await images.get(ref)();
+      const type = typeOf(bytes);
+      if (!type) return fail();
+      img.onerror = fail;
+      const reader = new FileReader(); // data: and not blob:, which the page's rules forbid
+      reader.onload = () => { img.src = reader.result; };
+      reader.onerror = fail;
+      reader.readAsDataURL(new Blob([bytes], { type }));
+    } catch { fail(); }
+  };
+  const observer = new IntersectionObserver(entries => {
+    for (const { target, isIntersecting } of entries) if (isIntersecting && waiting.has(target)) load(target);
+  }, { root: scroller, rootMargin: "1500px" });
+  return {
+    add(img, ref, fail) {
+      if (!images.has(ref)) return queueMicrotask(fail);
+      waiting.set(img, { ref, fail });
+      observer.observe(img);
+    },
+    stop() { observer.disconnect(); waiting.clear(); },
+  };
+}

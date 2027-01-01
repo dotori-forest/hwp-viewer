@@ -1,0 +1,46 @@
+/* A document opened by jhwp. Sizes are in em of the text around it, so the page that
+   shows it decides how large everything is. */
+.jhwp { line-height: 1.7; letter-spacing: 0; white-space: pre-wrap; word-break: keep-all; overflow-wrap: anywhere; tab-size: 4; }
+.jhwp-p { margin: 0 0 .35em; font-size: inherit; font-weight: inherit; line-height: inherit; }
+.jhwp .jhwp-gap { margin-top: 1em; }
+.jhwp-center { text-align: center; }
+.jhwp-right { text-align: right; }
+.jhwp a { color: #2b5bd7; text-underline-offset: 3px; }
+.jhwp sup, .jhwp sub { font-size: .72em; line-height: 0; }
+.jhwp-ruby { margin: 0 .1em; font-size: .7em; }
+.jhwp-missing { padding: .1em .35em; border-radius: 4px; background: #eef1f5; color: #586574; font-size: .82em; white-space: nowrap; }
+.jhwp-hanging { float: left; text-indent: 0; }
+.jhwp-control { margin-right: .5em; }
+.jhwp-field { display: inline-block; min-width: 4em; padding: 0 .4em; border: 1px solid #c9d1dc; border-radius: 4px; }
+
+/* Numbers in a frame, and characters drawn on top of each other. */
+.jhwp-frame { display: inline-block; min-width: 1.35em; margin: 0 .1em; padding: 0 .2em; border: 1px solid currentColor; font-size: .8em; line-height: 1.3; text-align: center; text-indent: 0; }
+.jhwp-circle, .jhwp-circle-fill { border-radius: 999px; }
+.jhwp-box-fill, .jhwp-circle-fill { background: #344154; color: #fff; }
+.jhwp-overlap { display: inline-grid; text-indent: 0; }
+.jhwp-overlap > span { grid-area: 1 / 1; text-align: center; }
+
+/* A table of contents line. */
+.jhwp-contents { display: flex; align-items: baseline; gap: .4em; text-indent: 0 !important; }
+.jhwp-dots { flex: 1; min-width: 1em; border-bottom: 1px dotted #a9b3c0; }
+.jhwp-end { flex: none; max-width: 50%; }
+
+/* A framed part keeps its frame; only a table wider than the screen scrolls. */
+.jhwp-box { margin: .6em 0; }
+.jhwp-line { padding: .6em .8em; border: 1px solid #b9c2ce; }
+.jhwp-filled { padding: .6em .8em; }
+.jhwp-box > :last-child, .jhwp td > :last-child, .jhwp th > :last-child { margin-bottom: 0; }
+.jhwp-scroll { max-width: 100%; margin: .6em 0; overflow-x: auto; font-size: 15px; line-height: 1.5; }
+.jhwp-scroll[tabindex] { container-type: inline-size; }
+.jhwp-across { position: sticky; left: .4em; width: min(100%, calc(100cqi - .8em)); }
+.jhwp-across > :last-child { margin-bottom: 0; }
+.jhwp-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.jhwp-table td, .jhwp-table th { padding: .3em .4em; font-weight: inherit; text-align: left; vertical-align: top; }
+.jhwp-table tr { height: 1.2em; }
+
+.jhwp-figure { margin: .6em 0; }
+.jhwp-figure figcaption { color: #586574; font-size: .88em; }
+.jhwp-picture { position: relative; display: inline-block; max-width: 100%; overflow: hidden; text-indent: 0; vertical-align: middle; }
+.jhwp-picture img { display: block; max-width: 100%; }
+/* Out of the flow: WebKit would otherwise use the height of the picture file. */
+.jhwp-sized img { position: absolute; top: 0; left: 0; width: 100%; max-width: none; height: 100%; }

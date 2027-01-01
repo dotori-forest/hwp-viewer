@@ -1,10 +1,13 @@
 // The only entrance to jhwp, a read-only HWP/HWPX engine in plain JavaScript.
 // Nothing here may import viewer code: jhwp is meant to move to its own repository.
+// The page also needs jhwp.css.
+import { readHwpx } from "./hwpx.js";
+import { render } from "./render.js";
 
-// Formats opened so far. Others are left to the caller. Stage 1 adds "hwpx".
-const READY = [];
+export { JhwpError } from "./model.js";
 
-export class JhwpError extends Error {}
+// Formats opened so far; others are left to the caller. Stage 2 adds "hwp".
+const READERS = { hwpx: readHwpx };
 
 // "hwpx" (ZIP), "hwp" (5.0, compound file), "hwp3", or null.
 export function detectFormat(bytes) {
@@ -14,10 +17,15 @@ export function detectFormat(bytes) {
   return String.fromCharCode(...bytes.subarray(0, 17)) === "HWP Document File" ? "hwp3" : null;
 }
 
-export const canOpen = bytes => READY.includes(detectFormat(bytes));
+export const canOpen = bytes => detectFormat(bytes) in READERS;
 
-// Resolves to { element, destroy() }; element is the document as flowing HTML.
-// Throws JhwpError with a message for the reader.
-export async function open() {
-  throw new JhwpError("아직 지원하지 않는 형식입니다.");
+// File bytes -> the document model in model.js.
+export const read = bytes => READERS[detectFormat(bytes)](bytes);
+
+// Resolves to { element, missing, destroy() }. element is the document as flowing
+// HTML; missing counts what it only marks, such as { equation: 3 }. Throws JhwpError
+// with a message for the reader; its handOff says to use another engine quietly.
+// scroller is the element the page scrolls in, if it is not the window.
+export async function open(bytes, { scroller } = {}) {
+  return render(await read(bytes), { scroller });
 }

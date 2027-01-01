@@ -1,18 +1,30 @@
 // The document model shared by every format jhwp reads: file bytes -> this model
 // -> HTML. It keeps reading order and meaning, not page or line positions.
+// Lengths are in points, colours "#rrggbb"; whatever is absent is the default.
 //
-// Document  { format: "hwpx" | "hwp", sections: Section[] }
+// Document  { format: "hwpx" | "hwp", sections: Section[], images: Map<ref, () => Promise<Uint8Array>> }
 // Section   { blocks: Paragraph[], headers: Paragraph[][], footers: Paragraph[][] }
-// Paragraph { type: "paragraph", marker?: string, inlines: Inline[] }
+// Paragraph { type: "paragraph", marker?: string, style?: ParagraphStyle, inlines: Inline[] }
 //   marker is a number or bullet the program generates; it is never part of the text.
+// ParagraphStyle { align?: "center" | "right", left?, indent?, outline?: 0-based level }
 // Inline, in reading order:
-//   { type: "text", text, style? }            a line break is "\n", a tab "\t"
-//   { type: "table", rows, cols, cells: Cell[], caption?: Paragraph[] }
-//   { type: "image", ref, alt?, caption?: Paragraph[] }
-//   { type: "textbox", blocks: Paragraph[], caption?: Paragraph[] }
-//   { type: "note", kind: "footnote" | "endnote" | "memo", blocks: Paragraph[] }
-//   { type: "placeholder", what: "equation" | "chart" | "ole" | "video" | "drawing" }
-// Cell      { row, col, rowSpan, colSpan, blocks: Paragraph[] }
+//   { type: "text", text, style?: TextStyle, href?, shape? }   a line break is "\n", a tab "\t"
+//     (the tab before a page number in a table of contents is TO_RIGHT); shape is how
+//     characters typed over each other are framed: "circle" | "box", "-fill" added, or "overlap"
+//   { type: "number", text }                  generated in the line, such as a caption's
+//   { type: "control", kind: "check" | "radio" | "button" | "select" | "edit", text, checked? }
+//   { type: "table", rows, cols, cells: Cell[], inLine, caption?: Caption }
+//   { type: "image", ref, width, height, inLine, crop?, rotate?, alt?, href?, caption?: Caption }
+//     crop is { left, top, width, height } in parts of the picture
+//   { type: "textbox", blocks: Paragraph[], fill?, line?: boolean, inLine, caption?: Caption }
+//     inLine objects stand in the line like a letter; text flows past the others
+//   { type: "note", kind: "footnote" | "endnote" | "memo", number?, blocks: Paragraph[] }
+//   { type: "placeholder", what: "equation" | "chart" | "ole" | "video" | "drawing", plain?, caption?: Caption }
+//     plain marks a line or an empty rectangle, which carries nothing to read
+// TextStyle { size?, bold?, italic?, underline?, strike?, color?, background?, script?: "sup" | "sub", ruby? }
+// Cell      { row, col, rowSpan, colSpan, header?, width, height, fill?, vertical?, borders?, blocks: Paragraph[] }
+//   borders is { top, right, bottom, left }, each { width, color } or null
+// Caption   Paragraph[], beside captionFirst: true when it stands above
 
 // A document that goes past these is refused instead of freezing the phone.
 export const LIMITS = {
@@ -20,6 +32,16 @@ export const LIMITS = {
   tableCells: 200_000, // in one document
   depth: 32, // tables and text boxes inside each other
 };
+
+export const TO_RIGHT = "\u0019";
+
+export class JhwpError extends Error {
+  // handOff: another engine should simply take over, as with a password.
+  constructor(message, { handOff = false } = {}) {
+    super(message);
+    this.handOff = handOff;
+  }
+}
 
 export const text = value => ({ type: "text", text: value });
 export const paragraph = inlines => ({ type: "paragraph", inlines });

@@ -1,17 +1,18 @@
-// How the viewer and jhwp work together, with a stand-in for jhwp until it opens
-// documents itself: reading view, original look on demand, and what a failure offers.
+// How the viewer and jhwp work together, with a stand-in for jhwp so that failures can
+// be made at will: reading view, original look on demand, and what a failure offers.
 const { chromium, webkit, devices } = require("playwright");
 const { serve } = require("./server.cjs");
 const { makeSamples } = require("./samples.cjs");
 
 const STAND_IN = `
-export class JhwpError extends Error {}
+export class JhwpError extends Error { handOff = false; }
 export const canOpen = bytes => bytes[0] === 0x50;
 export async function open(bytes) {
+  if (window.quiet) throw Object.assign(new JhwpError("암호"), { handOff: true });
   if (bytes.length % 2) throw new JhwpError("이 문서는 읽을 수 없습니다.");
   const element = document.createElement("div");
   element.textContent = "읽기 화면 ".repeat(400);
-  return { element, destroy() { window.destroyed = (window.destroyed ?? 0) + 1; } };
+  return { element, missing: window.formulas ? { equation: 3 } : {}, destroy() { window.destroyed = (window.destroyed ?? 0) + 1; } };
 }`;
 
 (async () => {
@@ -59,7 +60,18 @@ export async function open(bytes) {
     await pick("신청서.hwpx", even);
     await page.waitForSelector("#reading:not([hidden])");
     await page.tap("#closeDocBtn");
-    assert(await page.isVisible("#empty") && !await page.isVisible("#originalBtn") && await page.evaluate(() => !document.getElementById("reading").firstChild), "closing leaves nothing behind");
+    assert(await page.isVisible("#empty") && !await page.isVisible("#originalBtn") && await page.evaluate(() => !document.getElementById("readingBody").firstChild), "closing leaves nothing behind");
+    await page.evaluate(() => { window.formulas = true; });
+    await pick("시험지.hwpx", even);
+    await page.waitForSelector("#reading:not([hidden])");
+    assert((await page.textContent("#readingNoticeText")).includes("수식 3개") && await page.isVisible("#noticeBtn"), "formulas: the original look is offered at the top");
+    await page.tap("#noticeBtn");
+    await original();
+    await page.tap("#closeDocBtn");
+    await page.evaluate(() => { window.quiet = true; });
+    await pick("암호.hwpx", even);
+    await original();
+    assert(!await page.isVisible("#originalBtn") && !await page.isVisible("#reading"), "what jhwp hands off opens in the engine without a question");
     assert(!errors.length, `no console errors ${errors.join(" | ")}`);
     await browser.close();
   }));

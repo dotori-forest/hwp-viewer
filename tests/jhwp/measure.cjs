@@ -48,7 +48,7 @@ function serve(site) {
     const before = bytes;
     const start = Date.now();
     await page.setInputFiles("#fileInput", document);
-    await page.waitForSelector(".page svg, #reading > *", { timeout: 120000 });
+    await page.waitForSelector(".page svg, .jhwp", { timeout: 120000 });
     rows.push({ site: path.basename(path.resolve(site, "../..")), net, waitSec: wait, openSec: ((Date.now() - start) / 1000).toFixed(1), kbBefore: Math.round(before / 1024), kbTotal: Math.round(bytes / 1024) });
     await context.close();
     server.close();

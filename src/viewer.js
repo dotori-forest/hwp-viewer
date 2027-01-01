@@ -47,7 +47,7 @@ async function open(bytes, name, asOriginal = false) {
   $("manualPaste").hidden = true;
   $("manualText").value = "";
   try {
-    if (!asOriginal && jhwp.canOpen(bytes)) return await openReading(bytes, name);
+    if (!asOriginal && jhwp.canOpen(bytes) && await openReading(bytes, name)) return;
     setBusy("뷰어를 준비하는 중… (처음 한 번 약 10MB)");
     await loadEngine().catch(() => {}); // openHwp reports the failure
     setBusy("문서를 여는 중…");
@@ -72,24 +72,31 @@ async function open(bytes, name, asOriginal = false) {
   }
 }
 
-// jhwp opens the document for reading; the original look is one tap away.
+// jhwp opens the document for reading; the original look is one tap away. False when
+// jhwp leaves the document to the other engine, as one with a password.
 async function openReading(bytes, name) {
   setBusy("문서를 여는 중…");
   await new Promise(resolve => setTimeout(resolve, 50));
   try {
-    const { element, destroy } = await jhwp.open(bytes);
+    const { element, missing, destroy } = await jhwp.open(bytes, { scroller: viewer });
     closeDocument();
     current = { name, destroy };
-    $("reading").replaceChildren(element);
+    $("readingBody").replaceChildren(element);
+    // What this view only marks is worth seeing in the original look first.
+    const count = [["수식", missing.equation], ["차트", missing.chart]].filter(([, n]) => n).map(([what, n]) => `${what} ${n}개`).join(", ");
+    $("readingNotice").hidden = !count;
+    $("readingNoticeText").textContent = `이 문서의 ${count}는 이 화면에서 볼 수 없습니다.`;
     $("reading").hidden = false;
     showBar();
     viewer.scrollTo(0, 0);
   } catch (error) {
+    if (error.handOff) return false;
     if (!(error instanceof jhwp.JhwpError)) console.error(error);
     if (current) closeDocument(); // so the message and its button are on screen
     say(`${error instanceof jhwp.JhwpError ? error.message : "문서를 읽는 중 문제가 생겼습니다."} ‘원본 모양으로 보기’로 열 수 있습니다.`);
   }
   offerOriginal({ bytes, name });
+  return true;
 }
 
 function offerOriginal(next) {
@@ -166,7 +173,7 @@ function closeDocument() {
   pages.replaceChildren();
   current?.destroy();
   current = null;
-  $("reading").replaceChildren();
+  $("readingBody").replaceChildren();
   offerOriginal(null);
   for (const id of ["docChip", "openBtn", "viewerTools", "reading"]) $(id).hidden = true;
   $("empty").hidden = false;
@@ -214,7 +221,7 @@ $("pasteBtn").addEventListener("click", async () => {
   }
   await openText(text);
 });
-for (const id of ["originalBtn", "tryOriginalBtn"]) $(id).addEventListener("click", () => open(source.bytes, source.name, true));
+for (const id of ["originalBtn", "tryOriginalBtn", "noticeBtn"]) $(id).addEventListener("click", () => open(source.bytes, source.name, true));
 for (const id of ["openBtn", "pickBtn"]) $(id).addEventListener("click", () => $("fileInput").click());
 $("fileInput").addEventListener("change", async event => {
   const [file] = event.target.files;

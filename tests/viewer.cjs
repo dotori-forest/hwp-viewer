@@ -39,6 +39,14 @@ function assert(cond, msg) { if (!cond) { console.error("FAIL:", msg); process.e
   const paste = async text => { await setClip(text); await page.tap("#pasteBtn"); };
   const opened = (name, count = PAGES) => page.waitForFunction(([n, c]) => document.getElementById("docName").textContent === n
     && (c ? document.querySelectorAll(".page").length === c : true) && document.querySelector(".page svg") && document.getElementById("busy").hidden, [name, count], { timeout: 60000 });
+  // HWPX opens for reading first; the rest of the checks look at the original look.
+  const readFirst = async name => {
+    await page.waitForFunction(n => document.getElementById("docName").textContent === n && !document.getElementById("reading").hidden && document.getElementById("busy").hidden, name, { timeout: 60000 });
+    const view = await page.evaluate(() => { const v = document.getElementById("viewer"); return { text: document.getElementById("readingBody").textContent, fits: v.scrollWidth <= v.clientWidth }; });
+    await shot(`read-${name}`);
+    await page.tap("#originalBtn");
+    return view;
+  };
   const close = () => page.tap("#closeDocBtn");
   const message = () => page.textContent("#message");
 
@@ -51,6 +59,10 @@ function assert(cond, msg) { if (!cond) { console.error("FAIL:", msg); process.e
 
   for (const ext of ["hwp", "hwpx"]) {
     await page.setInputFiles("#fileInput", { name: `신청서.${ext}`, mimeType: "application/octet-stream", buffer: samples[ext] });
+    if (ext === "hwpx") {
+      const view = await readFirst("신청서.hwpx");
+      assert(view.text.includes("12쪽 휴가 신청서 — 신청인 홍길동") && view.fits, "hwpx: opens for reading at the width of the screen");
+    }
     await opened(`신청서.${ext}`);
     const first = await page.locator(".page").first().evaluate(el => ({ text: el.textContent.replace(/\s/g, ""), ratio: el.offsetHeight / el.offsetWidth }));
     assert(first.text.includes("홍길동") && Math.abs(first.ratio - 297 / 210) < 0.02, `${ext}: chosen file is drawn on A4 pages`);
@@ -60,6 +72,7 @@ function assert(cond, msg) { if (!cond) { console.error("FAIL:", msg); process.e
     await close();
 
     await paste(samples[ext].toString("base64"));
+    if (ext === "hwpx") await readFirst("문서.hwpx");
     await opened(`문서.${ext}`);
     assert(true, `${ext}: opened from the clipboard`);
     await close();
@@ -148,6 +161,7 @@ function assert(cond, msg) { if (!cond) { console.error("FAIL:", msg); process.e
   if (process.env.REAL) {
     for (const file of fs.readdirSync(process.env.REAL).filter(f => /\.hwpx?$/.test(f) && !f.startsWith("locked"))) {
       await page.setInputFiles("#fileInput", path.join(process.env.REAL, file));
+      if (file.endsWith("x")) assert((await readFirst(file)).fits, `real document ${file} fits the width for reading`);
       await opened(file, 0);
       const total = await page.locator(".page").count();
       for (const i of [total >> 1, total - 1]) {

@@ -13,6 +13,7 @@
   <link rel="apple-touch-icon" href="icons/icon180.png">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="stylesheet" href="src/viewer.css">
+  <link rel="stylesheet" href="src/jhwp/jhwp.css">
 </head>
 <body>
   <header class="topbar">
@@ -43,7 +44,10 @@
         <p class="version">버전 <span>개발용</span></p>
       </div>
       <div id="pages" class="pages"></div>
-      <article id="reading" class="reading" hidden></article>
+      <article id="reading" class="reading" hidden>
+        <div id="readingNotice" class="reading-notice" hidden><p id="readingNoticeText"></p><button type="button" id="noticeBtn" class="btn">원본 모양으로 보기</button></div>
+        <div id="readingBody"></div>
+      </article>
     </div>
     <button type="button" id="originalBtn" class="btn original-btn" hidden>원본 모양으로 보기</button>
     <div id="viewerTools" class="viewer-tools" role="group" aria-label="쪽과 확대" hidden>

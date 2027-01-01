@@ -3,6 +3,10 @@ import assert from "node:assert";
 import { canOpen, detectFormat } from "../../src/jhwp/index.js";
 import { paragraph, text, walk } from "../../src/jhwp/model.js";
 import { compare, compareLines } from "./compare.mjs";
+import { safeAddress } from "../../src/jhwp/hwpx.js";
+import { createCounter, formatNumber } from "../../src/jhwp/numbering.js";
+import { inflate, openZip } from "../../src/jhwp/zip.js";
+import { deflateRawSync } from "node:zlib";
 import { parseXml } from "./hwpx-reference.mjs";
 
 const line = s => paragraph([text(s)]);
@@ -30,5 +34,22 @@ assert.equal(detectFormat(bytes(0x50, 0x4b, 3, 4, 0)), "hwpx");
 assert.equal(detectFormat(bytes(0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1)), "hwp");
 assert.equal(detectFormat(new TextEncoder().encode("HWP Document File V3.00 \x1a")), "hwp3");
 assert.equal(detectFormat(bytes()), null);
-assert.equal(canOpen(bytes(0x50, 0x4b, 3, 4)), false); // stage 0 opens nothing itself
+assert.equal(canOpen(bytes(0x50, 0x4b, 3, 4)), true);
+assert.equal(canOpen(bytes(0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1)), false); // stage 2
 console.log("ok - XML reference reader and file formats");
+
+const formats = { DIGIT: [1, "1"], CIRCLED_DIGIT: [21, "㉑"], ROMAN_CAPITAL: [14, "XIV"], LATIN_SMALL: [27, "aa"], HANGUL_SYLLABLE: [15, "거"], HANGUL_JAMO: [3, "ㄷ"], CIRCLED_HANGUL_SYLLABLE: [2, "㉯"], HANGUL_PHONETIC: [21, "이십일"], IDEOGRAPH: [110, "百十"], CIRCLED_IDEOGRAPH: [99, "(99)"], UNKNOWN: [5, "5"] };
+for (const [format, [n, shown]] of Object.entries(formats)) assert.equal(formatNumber(n, format), shown, format);
+const count = createCounter([{ start: 3, format: "DIGIT", text: "제^1장" }, { start: 1, format: "HANGUL_SYLLABLE", text: "^1-^2." }]);
+assert.deepEqual([0, 1, 1, 0, 1].map(count), ["제3장", "3-가.", "3-나.", "제4장", "4-가."]);
+console.log("ok - automatic numbers");
+
+for (const good of ["https://example.com/a", "http://example.com/", "mailto:a@example.com", "tel:0212345678"]) assert.ok(safeAddress(good), good);
+for (const bad of ["javascript:alert(1)", " JavaScript:alert(1)", "java\nscript:alert(1)", "data:text/html,x", "file:///C:/x", "vbscript:x", "#x", ""]) assert.ok(!safeAddress(bad), bad);
+console.log("ok - only safe addresses");
+
+const bomb = deflateRawSync(Buffer.alloc(50_000_000));
+await assert.rejects(inflate(bomb, "deflate-raw", 1_000_000), e => e.message.includes("너무 커서") && !e.handOff);
+await assert.rejects(inflate(bomb.subarray(0, 100), "deflate-raw", 1e9), e => e.handOff);
+for (const broken of [bytes(0x50, 0x4b, 3, 4), new Uint8Array(100)]) assert.throws(() => openZip(broken), e => e.handOff);
+console.log("ok - a file that unpacks without end or is damaged");

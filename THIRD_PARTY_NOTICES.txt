@@ -6,6 +6,7 @@ Third-party notices
 1. rhwp (vendor/rhwp)
    버전: @rhwp/core 0.9.3 · 라이선스: MIT · https://github.com/edwardkim/rhwp
    수정: scripts/engine의 도구로 뷰어가 쓰지 않는 기능을 뺀 경량판입니다.
+   src/jhwp/symbols.js의 한컴 전용 문자 대응표도 rhwp의 대응표를 참고해 만들었습니다.
    rhwp에 포함된 제3자 구성 요소의 고지는 vendor/rhwp/notices/THIRD_PARTY_LICENSES.md와
    vendor/rhwp/notices/ 아래 원문에 있습니다. 이 저장소에 포함하지 않은 글꼴의 PDF 고지는 뺐습니다.
    "한글", "한컴", "HWP", "HWPX"는 주식회사 한글과컴퓨터의 등록 상표이며,

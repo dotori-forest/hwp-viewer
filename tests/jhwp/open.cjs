@@ -1,0 +1,142 @@
+// Opens a small made-up HWPX with one of everything jhwp promises to show, and some
+// things a document must not be able to do, in the real viewer.
+const zlib = require("zlib");
+const { chromium, webkit, devices } = require("playwright");
+const { serve } = require("../server.cjs");
+
+function zip(files) {
+  const parts = [], list = [];
+  let at = 0;
+  for (const [name, content] of Object.entries(files)) {
+    const data = Buffer.from(content), packed = zlib.deflateRawSync(data), title = Buffer.from(name);
+    const head = Buffer.alloc(30), entry = Buffer.alloc(46);
+    head.writeUInt32LE(0x04034b50); head.writeUInt16LE(8, 8); head.writeUInt32LE(packed.length, 18); head.writeUInt32LE(data.length, 22); head.writeUInt16LE(title.length, 26);
+    entry.writeUInt32LE(0x02014b50); entry.writeUInt16LE(8, 10); entry.writeUInt32LE(packed.length, 20); entry.writeUInt32LE(data.length, 24); entry.writeUInt16LE(title.length, 28); entry.writeUInt32LE(at, 42);
+    parts.push(head, title, packed); list.push(entry, title);
+    at += 30 + title.length + packed.length;
+  }
+  const directory = Buffer.concat(list), end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50); end.writeUInt16LE(list.length / 2, 8); end.writeUInt16LE(list.length / 2, 10); end.writeUInt32LE(directory.length, 12); end.writeUInt32LE(at, 16);
+  return Buffer.concat([...parts, directory, end]);
+}
+
+const NS = ["p:paragraph", "h:head", "s:section", "c:core"].map(n => `xmlns:h${n[0]}="http://www.hancom.co.kr/hwpml/2011/${n.slice(2)}"`).join(" ");
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+const borders = type => ["left", "right", "top", "bottom"].map(s => `<hh:${s}Border type="${type}" width="0.12 mm" color="#000000"/>`).join("");
+const header = `<hh:head ${NS}><hh:refList>
+<hh:borderFills><hh:borderFill id="1">${borders("NONE")}</hh:borderFill><hh:borderFill id="2">${borders("SOLID")}</hh:borderFill><hh:borderFill id="3">${borders("SOLID")}<hc:fillBrush><hc:winBrush faceColor="#1A1A40" alpha="0"/></hc:fillBrush></hh:borderFill></hh:borderFills>
+<hh:charProperties>
+<hh:charPr id="0" height="1000" textColor="#000000" shadeColor="none"><hh:strikeout shape="3D"/></hh:charPr>
+<hh:charPr id="1" height="1600" textColor="#FF0000" shadeColor="none"><hh:bold/><hh:italic/><hh:underline type="BOTTOM" shape="SOLID"/><hh:strikeout shape="SOLID"/></hh:charPr>
+<hh:charPr id="2" height="1000" textColor="#000000" shadeColor="none"><hh:supscript/></hh:charPr></hh:charProperties>
+<hh:numberings><hh:numbering id="1"><hh:paraHead start="1" level="1" numFormat="DIGIT">^1.</hh:paraHead><hh:paraHead start="1" level="2" numFormat="HANGUL_SYLLABLE">^2)</hh:paraHead></hh:numbering></hh:numberings>
+<hh:bullets><hh:bullet id="1" char="&#xF06C;"/></hh:bullets>
+<hh:paraProperties><hh:paraPr id="0"><hh:align horizontal="JUSTIFY"/></hh:paraPr><hh:paraPr id="1"><hh:heading type="NUMBER" idRef="1" level="0"/></hh:paraPr><hh:paraPr id="2"><hh:heading type="NUMBER" idRef="1" level="1"/></hh:paraPr><hh:paraPr id="3"><hh:heading type="BULLET" idRef="1" level="0"/></hh:paraPr><hh:paraPr id="4"><hh:align horizontal="CENTER"/><hh:heading type="OUTLINE" idRef="0" level="0"/></hh:paraPr></hh:paraProperties>
+</hh:refList></hh:head>`;
+const run = (inner, char = 0) => `<hp:run charPrIDRef="${char}">${inner}</hp:run>`;
+const p = (inner, para = 0, char = 0) => `<hp:p paraPrIDRef="${para}">${inner.startsWith("<hp:run") ? inner : run(inner.startsWith("<") ? inner : `<hp:t>${inner}</hp:t>`, char)}</hp:p>`;
+const cell = (row, col, inner, { rows = 1, cols = 1, fill = 2, width = 8000, height = 2000 } = {}) => `<hp:tc borderFillIDRef="${fill}"><hp:subList vertAlign="CENTER">${inner}</hp:subList><hp:cellAddr colAddr="${col}" rowAddr="${row}"/><hp:cellSpan colSpan="${cols}" rowSpan="${rows}"/><hp:cellSz width="${width}" height="${height}"/></hp:tc>`;
+const table = (rows, cols, ...lines) => `<hp:tbl rowCnt="${rows}" colCnt="${cols}"><hp:pos treatAsChar="1"/>${lines.map(l => `<hp:tr>${l}</hp:tr>`).join("")}</hp:tbl>`;
+const picture = ref => `<hp:pic><hp:sz width="9000" height="6000"/><hp:pos treatAsChar="1"/><hc:img binaryItemIDRef="${ref}"/></hp:pic>`;
+const link = (address, text) => `<hp:ctrl><hp:fieldBegin id="7" type="HYPERLINK"><hp:parameters><hp:stringParam name="Command">${address}</hp:stringParam></hp:parameters></hp:fieldBegin></hp:ctrl><hp:t>${text}</hp:t><hp:ctrl><hp:fieldEnd beginIDRef="7"/></hp:ctrl>`;
+const body = [
+  p("개요 제목", 4),
+  p(table(1, 1, cell(0, 0, p("제목 상자")))),
+  p("첫째", 1), p("하나", 2), p("둘", 2), p("둘째", 1), p("다시", 2), p("점", 3),
+  p(run("<hp:t>보통 </hp:t>") + run("<hp:t>강조</hp:t>", 1) + run("<hp:t>위</hp:t>", 2)),
+  p("<hp:t>남김<hp:deleteBegin Id=\"1\"/>지운글<hp:deleteEnd Id=\"1\"/> 추가<hp:insertBegin Id=\"2\"/>한글<hp:insertEnd Id=\"2\"/></hp:t>"),
+  p(`<hp:compose circleType="SHAPE_RECTANGLE" composeText="7"/><hp:t>번 &#xF02B3; 끝</hp:t>`),
+  p(table(3, 3, cell(0, 0, p("병합"), { rows: 2 }) + cell(0, 1, p("넓은 칸"), { cols: 2, fill: 3 }), cell(1, 1, p(table(2, 2, cell(0, 0, p("안쪽1")) + cell(0, 1, p("안쪽2")), cell(1, 0, p("안쪽3")) + cell(1, 1, p("안쪽4"))))) + cell(1, 2, p("나")), cell(2, 0, p("다")) + cell(2, 1, p("라")) + cell(2, 2, p("마")))),
+  p(table(2, 14, ...[0, 1].map(r => Array.from({ length: 14 }, (_, c) => cell(r, c, p(`칸${r}-${c} 내용`))).join("")))),
+  p(picture("image1")), p(picture("image2")),
+  p(`<hp:rect><hp:lineShape style="SOLID"/><hp:drawText><hp:subList>${p("글상자 글")}</hp:subList></hp:drawText></hp:rect>`),
+  p(`<hp:t>식 </hp:t><hp:equation><hp:script>x</hp:script></hp:equation><hp:t> 뒤</hp:t><hp:ctrl><hp:footNote number="1"><hp:subList>${p("주석 글")}</hp:subList></hp:footNote></hp:ctrl>`),
+  p(link("https\\://example.com/a;1;0;0;", "좋은 주소")), p(link("javascript:alert(1);1;0;0;", "나쁜 주소")),
+  p("&lt;img src=x onerror=\"window.hacked=1\"&gt;&lt;script&gt;window.hacked=1&lt;/script&gt;"),
+  p("<hp:t>목차<hp:tab width=\"100\" leader=\"3\" type=\"2\"/>12</hp:t>"),
+].join("");
+const pack = (sections, extra = {}) => zip({
+  mimetype: "application/hwp+zip", "Contents/header.xml": header,
+  "Contents/content.hpf": `<opf:package xmlns:opf="http://www.idpf.org/2007/opf/"><opf:manifest><opf:item id="image1" href="BinData/image1.png"/><opf:item id="image2" href="BinData/image2.wmf"/>${sections.map((_, i) => `<opf:item id="s${i}" href="Contents/section${i}.xml"/>`).join("")}</opf:manifest><opf:spine>${sections.map((_, i) => `<opf:itemref idref="s${i}"/>`).join("")}</opf:spine></opf:package>`,
+  ...Object.fromEntries(sections.map((s, i) => [`Contents/section${i}.xml`, `<hs:sec ${NS}>${s}</hs:sec>`])),
+  "BinData/image1.png": PNG, "BinData/image2.wmf": "not a picture a browser knows", ...extra,
+});
+let deep = p("바닥");
+for (let i = 0; i < 40; i++) deep = p(table(1, 1, cell(0, 0, deep)));
+
+(async () => {
+  const server = await serve();
+  await Promise.all([chromium, webkit].map(async type => {
+    const assert = (cond, msg) => { if (!cond) { console.error(`FAIL: ${type.name()}:`, msg); process.exitCode = 1; } else console.log(`ok - ${type.name()}: ${msg}`); };
+    const browser = await type.launch();
+    const { defaultBrowserType, ...phone } = devices["iPhone 15"];
+    const context = await browser.newContext({ ...phone, viewport: { width: 390, height: 700 }, serviceWorkers: "block" });
+    context.setDefaultTimeout(20000);
+    const page = await context.newPage();
+    const errors = [], requests = [];
+    page.on("pageerror", e => errors.push(e.message));
+    page.on("console", m => m.type() === "error" && errors.push(m.text()));
+    await page.goto(server.url);
+    page.on("request", r => r.url().startsWith("data:") || requests.push(r.url()));
+    const pick = (name, buffer) => page.setInputFiles("#fileInput", { name, mimeType: "application/octet-stream", buffer });
+
+    await pick("모두.hwpx", pack([body, p("둘째 구역")]));
+    await page.waitForSelector("#reading:not([hidden])");
+    await page.waitForFunction(() => document.querySelector(".jhwp-picture img")?.naturalWidth && document.querySelector(".jhwp-picture .jhwp-missing"));
+    const is = await page.evaluate(() => {
+      const root = document.querySelector(".jhwp");
+      const all = s => [...root.querySelectorAll(s)];
+      const line = text => all(".jhwp-p").find(x => x.textContent.includes(text));
+      const look = el => getComputedStyle(el);
+      const strong = [...line("보통").children].find(x => x.textContent === "강조");
+      const wide = all(".jhwp-scroll[tabindex]");
+      const merged = all("td").find(x => x.textContent === "병합");
+      const dark = all("td").find(x => x.textContent === "넓은 칸");
+      return {
+        text: root.textContent,
+        heading: root.querySelector("h2")?.textContent,
+        box: line("제목 상자").parentElement.className,
+        markers: all(".jhwp-marker").map(x => x.textContent.trim()).join(" "),
+        strong: look(strong).fontWeight >= 700 && look(strong).fontStyle === "italic" && /underline/.test(look(strong).textDecorationLine) && /line-through/.test(look(strong).textDecorationLine) && look(strong).color === "rgb(255, 0, 0)",
+        plain: look(line("첫째")).textDecorationLine === "none" && !line("첫째").querySelector("[style*=line-through]"),
+        sup: line("보통").querySelector("sup")?.textContent,
+        frames: all(".jhwp-frame.jhwp-box").map(x => x.textContent).join(),
+        merged: merged.rowSpan === 2 && dark.colSpan === 2 && !!merged.closest("table").querySelector("table"),
+        light: look(dark.querySelector(".jhwp-p")).color,
+        wide: wide.length === 1 && wide[0].scrollWidth > wide[0].clientWidth,
+        fits: document.getElementById("viewer").scrollWidth <= innerWidth,
+        picture: (r => Math.round(r.width / r.height * 10))(root.querySelector(".jhwp-picture img").getBoundingClientRect()),
+        missing: all(".jhwp-missing").map(x => x.textContent).join(),
+        links: all("a").map(a => `${a.textContent}|${a.href}|${a.rel}`).join(),
+        contents: [...line("목차").children].map(x => x.textContent).join("|"),
+        made: all("script, iframe, object").length + all("img").filter(i => !i.closest(".jhwp-picture")).length, hacked: !!window.hacked,
+      };
+    });
+    assert(is.heading === "개요 제목" && is.text.endsWith("둘째 구역"), "outline paragraphs are headings; sections follow in order");
+    assert(is.markers === "1. 가) 나) 2. 가) ●", `numbers count by level and start over, bullets use ordinary characters (${is.markers})`);
+    assert(is.strong && is.plain && is.sup === "위", "bold, italic, underline, strike, colour and superscript; \"3D\" is no strike");
+    assert(!is.text.includes("지운글") && is.text.includes("남김 추가한글"), "text removed with change tracking is hidden, added text stays");
+    assert(is.frames === "7,3", "characters in a frame, typed over or from Hangul's own font");
+    assert(is.box.includes("jhwp-box") && is.merged, "a one-cell table is a box; merged cells and a table in a table");
+    assert(is.light === "rgb(255, 255, 255)", "text on a dark cell is light");
+    assert(is.wide && is.fits, "only the wide table scrolls sideways");
+    assert(is.picture === 15 && is.text.includes("글상자 글"), `pictures keep their shape, text boxes are read (${is.picture})`);
+    assert(is.missing === "[지원하지 않는 그림],[수식],[각주 1]", `what cannot be shown is marked in place (${is.missing})`);
+    assert(is.links === "좋은 주소|https://example.com/a|noopener noreferrer", "only safe addresses become links");
+    assert(is.contents === "목차||12", "table of contents line");
+    assert(!is.made && !is.hacked && is.text.includes("<img src=x onerror="), "markup in a document stays text");
+    assert((await page.textContent("#readingNoticeText")).includes("수식 1개"), "formulas are announced at the top");
+    assert(!requests.length, `reading asks the network for nothing ${requests.join(" ")}`);
+
+    await page.tap("#closeDocBtn");
+    await pick("깊음.hwpx", pack([deep]));
+    await page.waitForSelector("#tryOriginalBtn:not([hidden])");
+    assert((await page.textContent("#message")).includes("너무 깊게"), "tables nested without end are refused with a reason");
+    await pick("글자.hwpx", pack([p("앞\u0001뒤")]));
+    await page.waitForSelector("#reading:not([hidden])");
+    assert((await page.textContent(".jhwp")) === "앞뒤", "characters XML forbids do not stop the document");
+    assert(!errors.length, `no console errors ${errors.join(" | ")}`);
+    await browser.close();
+  }));
+  server.close();
+})().catch(error => { console.error(error); process.exit(1); });
