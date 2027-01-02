@@ -40,7 +40,7 @@ const { form } = require("./form.cjs");
         title: lines(title), ratio: parseFloat(look(title.querySelector("span, b")).fontSize) / parseFloat(look(budget).fontSize), bold: look(title.querySelector("b") ?? title).fontWeight,
         serif: !!budget.closest(".jhwp-serif"), sans: !!title.querySelector(".jhwp-sans"),
         slanted: [...budget.querySelectorAll("*")].filter(x => look(x).fontStyle === "italic").length,
-        table: [scroller.scrollWidth - scroller.clientWidth, look(scroller.firstChild).fontSize, rows.at(-1).offsetHeight / rows[1].offsetHeight, look(rows[0].cells[0]).backgroundColor],
+        table: [scroller.scrollWidth - scroller.clientWidth, look(scroller.firstChild).fontSize, rows.at(-1).offsetHeight / parseFloat(look(scroller.firstChild).fontSize), look(rows[0].cells[0]).backgroundColor],
         fits: document.getElementById("viewer").scrollWidth <= innerWidth,
       };
     });
@@ -48,7 +48,7 @@ const { form } = require("./form.cjs");
     assert(is.title === 1 && is.ratio > 1.05 && is.ratio < 1.6 && +is.bold >= 700, `the title is bold, larger and on one line (${is.title}, ${is.ratio.toFixed(2)})`);
     assert(is.serif && is.sans, "serif and gothic text are told apart");
     assert(!is.slanted, "brackets in Hangul text are not slanted alone");
-    assert(is.table[0] <= 0 && parseFloat(is.table[1]) >= 12 && is.table[2] > .6 && is.table[3] !== "rgba(0, 0, 0, 0)" && is.fits, `six columns fit, empty rows keep their height (${is.table})`);
+    assert(is.table[0] <= 0 && parseFloat(is.table[1]) >= 12 && is.table[2] > 1.2 && is.table[3] !== "rgba(0, 0, 0, 0)" && is.fits, `six columns fit, empty rows keep their height (${is.table})`);
 
     // Counted in the picture of the screen: WebKit says a line has a width and may draw none.
     const grid = await page.evaluateHandle(() => document.querySelector(".jhwp-table"));
