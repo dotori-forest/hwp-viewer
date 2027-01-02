@@ -17,7 +17,7 @@ fonts="$(hash fonts/*.woff2)"
 app="$(hash src/*.js src/jhwp/*.js src/*.css src/jhwp/*.css vendor/lucide/icons.js vendor/rhwp/rhwp.js fonts/*.woff2)"
 sed -i -E "s#(vendor/rhwp/rhwp(\.js|_bg\.wasm))\"#\1?v=$engine\"#g" "$out/src/hwpDocument.js"
 sed -i -E "s#(from \"\.{1,2}/[^\"?]+\.js)\"#\1?v=$app\"#g" "$out"/src/*.js "$out"/src/jhwp/*.js
-sed -i -E "s#(nanum-myeongjo[a-z-]*\.woff2)\"#\1?v=$fonts\"#g" "$out/src/viewer.css"
+sed -i -E "s#(nanum-myeongjo[a-z-]*\.woff2)\"#\1?v=$fonts\"#g" "$out/src/viewer.css" "$out/src/viewer.js"
 sed -i -E "s#(href|src)=\"(src/[^\"?]+\.(css|js))\"#\1=\"\2?v=$app\"#g" "$out"/*.html
 
 # Icons too, or a device that has opened the viewer would keep the old ones.

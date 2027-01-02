@@ -1,5 +1,5 @@
 // How close the reading view comes to the look of a document: a made-up form with a title
-// between lines, serif text, a table, a memo. Also the serif font, downloaded when asked.
+// between lines, serif text, a table, a memo. Also the serif font, downloaded when a document wants it.
 const { chromium, webkit, devices } = require("playwright");
 const { serve } = require("../server.cjs");
 const { form } = require("./form.cjs");
@@ -11,7 +11,7 @@ const { form } = require("./form.cjs");
     const assert = (cond, msg) => { if (!cond) { console.error(`FAIL: ${engine}:`, msg); process.exitCode = 1; } else console.log(`ok - ${engine}: ${msg}`); };
     const browser = await type.launch();
     const { defaultBrowserType, ...phone } = devices["iPhone 15"];
-    const context = await browser.newContext({ ...phone, viewport: { width: 390, height: 760 } });
+    const context = await browser.newContext({ ...phone, viewport: { width: 390, height: 760 }, serviceWorkers: engine === "webkit" ? "block" : "allow" }); // Playwright cannot hold back what a service worker asks for in WebKit
     context.setDefaultTimeout(20000);
     const page = await context.newPage();
     const errors = [], fonts = [];
@@ -25,6 +25,8 @@ const { form } = require("./form.cjs");
       await page.setInputFiles("#fileInput", { name: "form.hwpx", mimeType: "application/octet-stream", buffer: form() });
       await page.waitForSelector("#reading:not([hidden])");
     };
+    let blocked = true;
+    await context.route(/myeongjo/, route => (blocked ? route.abort() : route.continue()));
     await open();
     const is = await page.evaluate(() => {
       const all = s => [...document.querySelectorAll(s)];
@@ -56,17 +58,27 @@ const { form } = require("./form.cjs");
     await page.tap(".jhwp-memo-number");
     assert(there === "jhwp-memo-number" && await focus() === "jhwp-memo-mark", "the mark leads to the memo and back");
 
-    assert(await page.isVisible("#fontBtn") && !fonts.length, "the serif font is offered, not downloaded");
+    // The first try fails below; the page is read in gothic letters until the second.
+    await page.waitForSelector("#fontBtn:not([hidden])");
+    assert(await page.evaluate(() => !document.querySelector(".with-serif")), "without the serif font the document is read and a button offers to try again");
+    blocked = false;
+    const place = () => page.evaluate(() => { const top = document.getElementById("viewer").getBoundingClientRect().top; return [...document.querySelectorAll(".jhwp-table tr")].at(-1).getBoundingClientRect().top - top; });
+    await page.evaluate(() => { const v = document.getElementById("viewer"); v.style.maxHeight = "260px"; v.scrollTop += [...document.querySelectorAll(".jhwp-table tr")].at(-1).getBoundingClientRect().top - v.getBoundingClientRect().top; });
+    const before = await place();
+    fonts.length = 0;
     await page.tap("#fontBtn");
-    await page.waitForSelector("#fontBtn", { state: "hidden" });
-    assert(await page.evaluate(() => getComputedStyle(document.querySelector(".jhwp-serif")).fontFamily.includes("Nanum Myeongjo")) && fonts.every(url => url.startsWith(server.url)), `one tap shows serif letters, from this site only (${fonts.length})`);
+    await page.waitForSelector(".with-serif");
+    const moved = Math.abs(await place() - before);
+    assert(moved < 3, `what is being read stays in place when the letters change (${moved}px)`);
+    assert(!await page.isVisible("#fontBtn") && fonts.length === 2 && fonts.every(url => url.startsWith(server.url)), `the whole font comes from this site, once (${fonts.length})`);
     if (engine === "chromium") {
       await page.waitForFunction(async () => (await (await caches.open("hwp-viewer")).keys()).filter(k => k.url.includes("myeongjo")).length === 2);
       await open();
       await page.waitForFunction(() => document.getElementById("reading").classList.contains("with-serif"));
-      assert(!await page.isVisible("#fontBtn"), "kept on the device, it is used without asking the next time");
+      assert(!await page.isVisible("#fontBtn"), "the next time it comes by itself");
     }
-    assert(!errors.length, `no console errors ${errors.join(" | ")}`);
+    const real = errors.filter(text => !/ERR_FAILED|myeongjo|Blocked by|access control|Failed to load resource/i.test(text)); // the blocked font
+    assert(!real.length, `no console errors ${real.join(" | ")}`);
     await browser.close();
   }));
 

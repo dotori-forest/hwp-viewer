@@ -92,7 +92,7 @@ async function openReading(bytes, name, page) {
     $("readingNoticeText").textContent = `이 문서의 ${count}는 이 화면에서 볼 수 없습니다.`;
     $("reading").hidden = false;
     showBar();
-    offerSerif();
+    needSerif();
     viewer.scrollTo(0, 0);
     if (page) goTo(page);
     updatePageLabel();
@@ -107,10 +107,12 @@ async function openReading(bytes, name, page) {
 }
 
 // ---------- serif letters ----------
-// Phones have no serif Hangul. The font of the original look (1.1MB) gives it, but is only
-// downloaded when asked for; once it is on the device it is used without asking.
+// Phones have no serif Hangul. The first document that wants it downloads the font of the
+// original look (1.1MB, always whole, so nothing tells which letters a document has). The
+// text can be read meanwhile. The button is only for trying again after a failure.
 const SERIF = "Nanum Myeongjo";
-let serifReady = false;
+const SERIF_FILES = { 400: "fonts/nanum-myeongjo.woff2", 700: "fonts/nanum-myeongjo-bold.woff2" };
+let serifState = ""; // "loading" or "ready"
 
 // A font that is there gives Latin letters other widths than the fallback has.
 function installed(font) {
@@ -119,39 +121,31 @@ function installed(font) {
   return width(`"${font}", monospace`) !== width("monospace");
 }
 
-async function offerSerif() {
+async function needSerif() {
+  if (!current.serif || serifState || ["AppleMyungjo", "Noto Serif KR"].some(installed)) return;
+  serifState = "loading";
   $("fontBtn").hidden = true;
-  if (!current.serif || serifReady || ["AppleMyungjo", "Noto Serif KR"].some(installed)) return;
-  const kept = [...document.fonts].some(font => font.family.includes(SERIF) && font.status === "loaded")
-    || await globalThis.caches?.open("hwp-viewer").then(cache => cache.keys()).then(keys => ["nanum-myeongjo.woff2", "nanum-myeongjo-bold.woff2"].every(name => keys.some(key => key.url.includes(name)))).catch(() => false);
-  if (kept) useSerif();
-  else $("fontBtn").hidden = !current?.reading;
-}
-
-function useSerif() {
-  serifReady = true;
-  $("fontBtn").hidden = true;
-  $("reading").classList.add("with-serif");
-}
-
-async function downloadSerif() {
-  const button = $("fontBtn");
-  button.disabled = true;
-  button.textContent = "받는 중…";
-  const page = current?.reading ? pageInView() : 0;
   try {
-    const loaded = await Promise.all(["400", "700"].map(weight => document.fonts.load(`${weight} 16px "${SERIF}"`, "가")));
-    if (loaded.some(fonts => !fonts.length)) throw new Error("font not loaded");
-    useSerif();
-    if (current?.reading && pageInView() !== page) goTo(page); // other letters, other heights
+    // New faces each time: one from the style sheet stays failed once it has failed.
+    const faces = await Promise.all(Object.entries(SERIF_FILES).map(([weight, file]) => new FontFace(SERIF, `url("${file}") format("woff2")`, { weight }).load()));
+    for (const face of faces) document.fonts.add(face);
+    keepPlace(() => $("reading").classList.add("with-serif"));
+    serifState = "ready";
     navigator.serviceWorker?.ready.then(({ active }) => active.postMessage("keep-fonts"));
   } catch {
-    button.textContent = "다시 받기";
-    button.disabled = false;
-    return;
+    serifState = "";
+    $("fontBtn").hidden = !(current?.reading && current.serif);
   }
-  button.disabled = false;
-  button.textContent = "명조 글꼴 받기";
+}
+
+// Other letters have other heights; what is at the top of the screen stays there.
+function keepPlace(change) {
+  const box = viewer.getBoundingClientRect();
+  const top = current?.reading && viewer.scrollTop > 0
+    ? document.elementFromPoint(box.left + box.width / 2, box.top + 4)?.closest("#readingBody *") : null;
+  const before = top?.getBoundingClientRect().top;
+  change();
+  if (top) viewer.scrollTop += top.getBoundingClientRect().top - before;
 }
 
 function offerOther(next) {
@@ -326,7 +320,7 @@ $("pasteBtn").addEventListener("click", async () => {
   await openText(text);
 });
 for (const id of ["originalBtn", "tryOriginalBtn", "noticeBtn"]) $(id).addEventListener("click", () => switchTo(true));
-$("fontBtn").addEventListener("click", downloadSerif);
+$("fontBtn").addEventListener("click", needSerif);
 $("readingBtn").addEventListener("click", () => switchTo(false));
 $("pageLabel").addEventListener("click", () => {
   const { numbers } = current;
