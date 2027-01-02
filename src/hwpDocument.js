@@ -94,8 +94,8 @@ export async function openHwp(bytes, name, askPassword) {
     const pageCount = doc.pageCount();
     if (!pageCount) throw new Error("no pages");
     const sizes = Array.from({ length: pageCount }, (_, i) => {
-      const { width, height, pageNumber } = JSON.parse(doc.getPageInfo(i));
-      return { width, height, pageNumber };
+      const { width, height, pageNumber, bodyLeft, bodyRight, headerArea, footerArea } = JSON.parse(doc.getPageInfo(i));
+      return { width, height, pageNumber, frame: textFrame(width, height, bodyLeft, bodyRight, headerArea, footerArea) };
     });
     return {
       name,
@@ -109,6 +109,17 @@ export async function openHwp(bytes, name, askPassword) {
     doc.free();
     throw new DocumentError("한글 문서의 쪽을 그릴 수 없습니다.", { cause: error });
   }
+}
+
+// The part of a page inside its margins, a little wider so that frames around the text
+// stay whole: [x, y, width, height]. The whole page when the margins make no sense.
+const EDGE = 12;
+function textFrame(width, height, left, right, header, footer) {
+  const x = Math.max(0, left - EDGE);
+  const y = Math.max(0, header?.y - EDGE);
+  const w = Math.min(width, right + EDGE) - x;
+  const h = Math.min(height, footer?.y + footer?.height + EDGE) - y;
+  return w > width * .3 && h > height * .3 ? [x, y, w, h] : [0, 0, width, height];
 }
 
 // Resolves to null when the user cancels.

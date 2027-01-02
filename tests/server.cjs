@@ -34,5 +34,13 @@ async function serve(fixedPort) {
   return { url: `http://localhost:${server.address().port}${BASE}`, close: () => { server.closeAllConnections(); server.close(); } };
 }
 
-module.exports = { serve };
+// The original look comes first; large letters are one tap away.
+async function readLarge(page) {
+  await page.waitForSelector("#readingBtn:not([hidden])", { timeout: 60000 });
+  await page.waitForFunction(() => document.getElementById("busy").hidden);
+  await page.click("#readingBtn");
+  await page.waitForFunction(() => document.getElementById("busy").hidden);
+}
+
+module.exports = { serve, readLarge };
 if (require.main === module) serve(4173).then(({ url }) => console.log(url));

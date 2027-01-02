@@ -63,6 +63,7 @@ div.jhwp-cell { display: flow-root; }
 .jhwp-memo { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .6em; align-items: start; }
 .jhwp-memo + .jhwp-memo { margin-top: .8em; }
 .jhwp-memo-number { position: relative; margin-top: .15em; }
+.jhwp-memo-about { margin: 0 0 .2em; padding-left: .5em; border-left: 2px solid #e8cf7a; color: #586574; font-size: 13px; }
 .jhwp-memo-by { margin: .2em 0 0; color: #586574; font-size: 13px; }
 
 .jhwp-figure { margin: .3em 0; }

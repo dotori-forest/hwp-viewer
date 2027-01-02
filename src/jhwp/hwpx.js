@@ -67,6 +67,18 @@ export async function readHwpx(bytes) {
   return { format: "hwpx", sections, images, pages: layPages(sections, measured) };
 }
 
+// Whether the document has memos, without reading all of it.
+export async function hasMemos(bytes) {
+  const zip = openZip(bytes);
+  if (zip.has("META-INF/manifest.xml") && new TextDecoder().decode(await zip.read("META-INF/manifest.xml")).includes("encryption-data")) {
+    throw new JhwpError("암호가 걸린 문서입니다.", { handOff: true });
+  }
+  for (const name of zip.names.filter(name => /^Contents\/section\d+\.xml$/i.test(name))) {
+    if (/type="MEMO"/.test(new TextDecoder().decode(await zip.read(name)))) return true;
+  }
+  return false;
+}
+
 const letters = el => [...el.getElementsByTagNameNS("*", "t")].map(t => t.textContent).join("").replace(/\s/g, "");
 
 // Gives every paragraph of the body its page, cutting those that run on to the next.

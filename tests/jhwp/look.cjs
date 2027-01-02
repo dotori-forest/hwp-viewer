@@ -1,7 +1,7 @@
 // How close the reading view comes to the look of a document: a made-up form with a title
 // between lines, serif text, a table, a memo. Also the serif font, downloaded when a document wants it.
 const { chromium, webkit, devices } = require("playwright");
-const { serve } = require("../server.cjs");
+const { serve, readLarge } = require("../server.cjs");
 const { form } = require("./form.cjs");
 
 (async () => {
@@ -23,9 +23,14 @@ const { form } = require("./form.cjs");
     const open = async () => {
       await page.goto(server.url);
       await page.setInputFiles("#fileInput", { name: "form.hwpx", mimeType: "application/octet-stream", buffer: form({ empty: 9 }) });
+      if (!under) {
+        await page.waitForSelector(".page-memos", { timeout: 60000 });
+        under = await page.evaluate(() => { const m = document.querySelector(".page-memos"); return [m.previousElementSibling.dataset.index, m.textContent, m.querySelectorAll("button").length]; });
+      }
+      await readLarge(page);
       await page.waitForSelector("#reading:not([hidden])");
     };
-    let blocked = true;
+    let blocked = true, under = null;
     await context.route(/myeongjo/, route => (blocked ? route.abort() : route.continue()));
     await open();
     const is = await page.evaluate(() => {
@@ -79,6 +84,7 @@ const { form } = require("./form.cjs");
     assert(drawn.across >= 6 && drawn.down >= 8, `the thin lines between cells are really drawn on a phone (${drawn.across} across, ${drawn.down} down)`);
     assert(drawn.shape < .7, `a table with empty rows is not drawn out (${drawn.shape.toFixed(2)} of its width, .47 on paper)`);
 
+    assert(under.join("|") === "0|메모1○ (목적)목적을 한 줄로 줄일 수 있는지 확인해 주세요.검토자 · 2027. 1. 3.|0", `in the original look the memo stands under its page, after the words it is about (${under.join("|")})`);
     const memo = await page.evaluate(() => ({ mark: document.querySelector(".jhwp-p .jhwp-memo-mark")?.textContent, said: document.querySelector(".jhwp-page:last-child .jhwp-memos")?.textContent }));
     assert(memo.mark === "메모1" && memo.said === "메모1목적을 한 줄로 줄일 수 있는지 확인해 주세요.검토자 · 2027. 1. 3.", `a memo stands under its sheet, with its author and day (${memo.said})`);
     const focus = () => page.evaluate(() => { const el = document.activeElement, r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight && el.className; });
@@ -106,7 +112,7 @@ const { form } = require("./form.cjs");
       await page.waitForFunction(() => document.getElementById("reading").classList.contains("with-serif"));
       assert(!await page.isVisible("#fontBtn"), "the next time it comes by itself");
     }
-    const real = errors.filter(text => !/ERR_FAILED|myeongjo|Blocked by|access control|Failed to load resource/i.test(text)); // the blocked font
+    const real = errors.filter(text => !/ERR_FAILED|network error occurred|myeongjo|Blocked by|access control|Failed to load resource/i.test(text)); // the blocked font
     assert(!real.length, `no console errors ${real.join(" | ")}`);
     await browser.close();
   }));
@@ -116,6 +122,7 @@ const { form } = require("./form.cjs");
   const page = await browser.newPage({ viewport: { width: 200, height: 700 } });
   await page.goto(server.url);
   await page.setInputFiles("#fileInput", { name: "form.hwpx", mimeType: "application/octet-stream", buffer: form() });
+  await readLarge(page);
   const more = state => page.waitForSelector(`.jhwp-wide${state ? ".jhwp-more" : ":not(.jhwp-more)"}`, { timeout: 10000 }).then(() => true, () => false);
   const first = await more(true);
   await page.evaluate(() => { const s = document.querySelector(".jhwp-scroll"); s.scrollLeft = s.scrollWidth; });

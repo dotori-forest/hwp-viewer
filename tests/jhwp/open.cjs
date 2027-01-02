@@ -1,7 +1,8 @@
 // Opens a small made-up HWPX with one of everything jhwp promises to show, and some
 // things a document must not be able to do, in the real viewer.
 const { chromium, webkit, devices } = require("playwright");
-const { serve } = require("../server.cjs");
+const { serve, readLarge } = require("../server.cjs");
+const { form } = require("./form.cjs");
 const { zip } = require("./zip.cjs");
 
 const NS = ["p:paragraph", "h:head", "s:section", "c:core"].map(n => `xmlns:h${n[0]}="http://www.hancom.co.kr/hwpml/2011/${n.slice(2)}"`).join(" ");
@@ -72,10 +73,17 @@ for (let i = 0; i < 40; i++) deep = p(table(1, 1, cell(0, 0, deep)));
     const page = await context.newPage();
     const errors = [], requests = [];
     page.on("pageerror", e => errors.push(e.message));
-    page.on("console", m => m.type() === "error" && errors.push(m.text()));
+    page.on("console", m => m.type() === "error" && !/panicked|attempted to take ownership/.test(m.text()) && errors.push(m.text()));
     await page.goto(server.url);
-    page.on("request", r => r.url().startsWith("data:") || requests.push(r.url()));
-    const pick = (name, buffer) => page.setInputFiles("#fileInput", { name, mimeType: "application/octet-stream", buffer });
+    page.on("request", r => /^(data|blob):/.test(r.url()) || /\/(vendor\/rhwp|fonts)\//.test(r.url()) && r.url().startsWith(server.url) || requests.push(r.url()));
+    // rhwp stops at some of these documents, which have no page setup; then large letters
+    // come by themselves, and otherwise with the button.
+    const pick = async (name, buffer) => {
+      await page.evaluate(() => { document.getElementById("docName").textContent = ""; });
+      await page.setInputFiles("#fileInput", { name, mimeType: "application/octet-stream", buffer });
+      await page.waitForFunction(() => document.getElementById("busy").hidden && (document.getElementById("docName").textContent || document.getElementById("message").textContent), null, { timeout: 60000 });
+      if (await page.isVisible("#readingBtn")) await readLarge(page);
+    };
 
     await pick("모두.hwpx", pack([body, p("둘째 구역")]));
     await page.waitForSelector("#reading:not([hidden])");
@@ -138,11 +146,18 @@ for (let i = 0; i < 40; i++) deep = p(table(1, 1, cell(0, 0, deep)));
 
     await page.tap("#closeDocBtn");
     await pick("깊음.hwpx", pack([deep]));
-    await page.waitForSelector("#tryOriginalBtn:not([hidden])");
-    assert((await page.textContent("#message")).includes("너무 깊게"), "tables nested without end are refused with a reason");
+    assert(await page.isVisible("#empty") && (await page.textContent("#message")).includes("문제가 생겼습니다"), "a document neither can open leads back to the start screen with a message");
+    const why = await page.evaluate(async bytes => {
+      const jhwp = await import(performance.getEntriesByType("resource").find(e => e.name.includes("/src/jhwp/index.js")).name);
+      return jhwp.open(new Uint8Array(bytes)).then(() => "", error => error.message);
+    }, [...pack([deep])]);
+    assert(why.includes("너무 깊게"), "tables nested without end are refused with a reason");
     await pick("글자.hwpx", pack([p("앞\u0001뒤")]));
     await page.waitForSelector("#reading:not([hidden])");
     assert((await page.textContent(".jhwp")) === "앞뒤", "characters XML forbids do not stop the document");
+    await page.setInputFiles("#fileInput", { name: "서식.hwpx", mimeType: "application/octet-stream", buffer: form() });
+    await page.waitForFunction(() => document.getElementById("docName").textContent === "서식.hwpx" && document.querySelector(".page svg text") && document.getElementById("busy").hidden, null, { timeout: 60000 });
+    assert(await page.isVisible("#readingBtn"), "after documents rhwp stopped at, a sound one opens in the original look");
     assert(!errors.length, `no console errors ${errors.join(" | ")}`);
     await browser.close();
   }));

@@ -9,7 +9,10 @@ const $ = id => document.getElementById(id);
 const viewer = $("viewer");
 const pages = $("pages");
 const TITLE = document.title;
-const ZOOMS = [1, 1.4, 2, 2.8]; // relative to fitting the page to the screen
+// Relative to fitting the text to the screen, its margins cut off. The first shows all of the page.
+const ZOOMS = [{ scale: 1, whole: true }, { scale: 1 }, { scale: 1.4 }, { scale: 2 }, { scale: 2.8 }];
+const FIT = 1;
+const CLOSE = 3; // where a double tap leads
 
 applyIcons();
 const askPassword = createPasswordDialog();
@@ -17,7 +20,7 @@ const askPassword = createPasswordDialog();
 let current = null;
 let source = null; // { bytes, name } while the other look is offered
 let observer = null;
-let zoom = 0;
+let zoom = FIT;
 let opening = false;
 
 // ---------- messages ----------
@@ -39,16 +42,18 @@ function setBusy(text) {
 watchProgress(value => { $("busyBar").style.width = `${Math.round(value * 100)}%`; });
 
 // ---------- opening ----------
-// page is where the other look was left.
-async function open(bytes, name, asOriginal = false, page = 0) {
+// A document opens as Hangul lays it out. forReading asks for the view with large letters;
+// page is where the other one was left.
+async function open(bytes, name, forReading = false, page = 0) {
   if (opening) return;
   opening = true;
   say("");
   offerOther(null);
   $("manualPaste").hidden = true;
   $("manualText").value = "";
+  let readable = jhwp.canOpen(bytes);
   try {
-    if (!asOriginal && jhwp.canOpen(bytes) && await openReading(bytes, name, page)) return;
+    if (forReading && readable && await openReading(bytes, name, page)) return;
     setBusy("뷰어를 준비하는 중… (처음 한 번 약 10MB)");
     await loadEngine().catch(() => {}); // openHwp reports the failure
     setBusy("문서를 여는 중…");
@@ -63,22 +68,32 @@ async function open(bytes, name, asOriginal = false, page = 0) {
       return password;
     });
     if (next) {
-      show(next, page);
-      if (jhwp.canOpen(bytes) && asOriginal) offerOther({ bytes, name });
+      let memos;
+      if (readable) {
+        try {
+          memos = placeMemos(await jhwp.memos(bytes), next);
+        } catch (error) {
+          readable = !error.handOff; // a password: only the engine reads it
+          if (readable) console.warn("memos", error);
+        }
+      }
+      show(next, page, memos);
+      if (readable) offerOther({ bytes, name });
     }
   } catch (error) {
+    // Without the engine, as on a first visit offline, the text can still be read.
+    if (readable && !forReading && await openReading(bytes, name, page, true)) return say("원본 모양으로 열지 못해 크게 읽기로 열었습니다.");
     if (!(error instanceof DocumentError)) console.error(error);
     say(error instanceof DocumentError ? error.message : "문서를 여는 중 문제가 생겼습니다. 페이지를 새로고침한 뒤 다시 시도해 주세요.");
-    if (asOriginal) offerOther({ bytes, name });
   } finally {
     setBusy("");
     opening = false;
   }
 }
 
-// jhwp opens the document for reading; the original look is one tap away. False when
-// jhwp leaves the document to the other engine, as one with a password.
-async function openReading(bytes, name, page) {
+// jhwp opens the document for reading. False when it leaves the document to the other
+// engine, as one with a password, or when it was the last resort and failed as well.
+async function openReading(bytes, name, page, lastResort = false) {
   setBusy("문서를 여는 중…");
   await new Promise(resolve => setTimeout(resolve, 50));
   try {
@@ -97,7 +112,7 @@ async function openReading(bytes, name, page) {
     if (page) goTo(page);
     updatePageLabel();
   } catch (error) {
-    if (error.handOff) return false;
+    if (error.handOff || lastResort) return false;
     if (!(error instanceof jhwp.JhwpError)) console.error(error);
     if (current) closeDocument(); // so the message and its button are on screen
     say(`${error instanceof jhwp.JhwpError ? error.message : "문서를 읽는 중 문제가 생겼습니다."} ‘원본 모양으로 보기’로 열 수 있습니다.`);
@@ -155,9 +170,9 @@ function offerOther(next) {
   $("tryOriginalBtn").hidden = !next || !!current;
 }
 
-function switchTo(original) {
+function switchTo(forReading) {
   const page = current?.numbers ? pageInView() : 0;
-  open(source.bytes, source.name, original, page);
+  open(source.bytes, source.name, forReading, page);
 }
 
 async function openFile(file) {
@@ -181,23 +196,24 @@ function showBar() {
   $("empty").hidden = true;
 }
 
-function show(next, page = 0) {
+// memos holds, for a page index, what stands under that page.
+function show(next, page = 0, memos = new Map()) {
   closeDocument();
   current = next;
   showBar();
 
-  pages.replaceChildren(...Array.from({ length: next.pageCount }, (_, i) => {
-    const { width, height } = next.pageSize(i);
+  const sheets = Array.from({ length: next.pageCount }, (_, i) => {
     const page = document.createElement("section");
     page.className = "page";
     page.dataset.index = i;
     page.setAttribute("aria-label", `${i + 1}쪽`);
-    page.style.aspectRatio = `${width} / ${height}`;
-    page.style.setProperty("--page-width", width);
     return page;
-  }));
-  setZoom(0);
-  current.sheets = [...pages.children];
+  });
+  pages.replaceChildren(...sheets.flatMap((page, i) => [page, memos.get(i)].filter(Boolean)));
+  current.sheets = sheets;
+  zoom = FIT;
+  sheets.forEach(sizePage);
+  setZoom(FIT);
   viewer.scrollTo(0, 0);
   if (page) goTo(page);
   updatePageLabel();
@@ -210,13 +226,55 @@ function show(next, page = 0) {
       else if (!target.firstChild) drawPage(target);
     }
   }, { root: viewer, rootMargin: "100% 0px" });
-  for (const page of pages.children) observer.observe(page);
+  for (const page of sheets) observer.observe(page);
+}
+
+// The part of the page shown at this zoom.
+function frameOf(page) {
+  const { width, height, frame } = current.pageSize(Number(page.dataset.index));
+  return ZOOMS[zoom].whole ? [0, 0, width, height] : frame;
+}
+
+function sizePage(page) {
+  const [, , width, height] = frameOf(page);
+  page.style.aspectRatio = `${width} / ${height}`;
+  page.style.setProperty("--page-width", width);
+  const svg = page.querySelector("svg");
+  if (svg) svg.setAttribute("viewBox", (ZOOMS[zoom].whole ? frameOf(page) : holding(svg, page)).join(" "));
+}
+
+// The frame, larger where something stands in the margins: nothing may be cut off. The
+// room on the screen stays the same, so what is below does not move.
+function holding(svg, page) {
+  const { width, height } = current.pageSize(Number(page.dataset.index));
+  const [x, y, w, h] = frameOf(page);
+  let [left, top, right, bottom] = [x, y, x + w, y + h];
+  const toPage = svg.getScreenCTM()?.inverse();
+  if (!toPage) return [x, y, w, h];
+  for (const el of svg.querySelectorAll("text, image, path, line, rect, ellipse, polygon, polyline")) {
+    if (el.closest("defs, clipPath, pattern, marker") || /^(none|#fff(fff)?|white)$/i.test(el.getAttribute("fill") ?? "") && !el.getAttribute("stroke")) continue;
+    const { x: bx, y: by, width: bw, height: bh } = el.getBBox();
+    if (!bw && !bh) continue;
+    const m = toPage.multiply(el.getScreenCTM());
+    const xs = [bx, bx + bw].flatMap(a => [by, by + bh].map(b => m.a * a + m.c * b + m.e));
+    const ys = [bx, bx + bw].flatMap(a => [by, by + bh].map(b => m.b * a + m.d * b + m.f));
+    left = Math.min(left, ...xs); right = Math.max(right, ...xs);
+    top = Math.min(top, ...ys); bottom = Math.max(bottom, ...ys);
+  }
+  const air = 4; // so that a line on the edge is seen to be one
+  if (left < x) left = Math.max(0, left - air);
+  if (top < y) top = Math.max(0, top - air);
+  if (right > x + w) right = Math.min(width, right + air);
+  if (bottom > y + h) bottom = Math.min(height, bottom + air);
+  [left, top, right, bottom] = [Math.max(0, left), Math.max(0, top), Math.min(width, right), Math.min(height, bottom)];
+  return [left, top, right - left, bottom - top];
 }
 
 function drawPage(page) {
   const index = Number(page.dataset.index);
   try {
     page.replaceChildren(safeSvg(current.renderSvg(index), `p${index}-`));
+    sizePage(page);
   } catch (error) {
     console.error(error);
     const note = document.createElement("p");
@@ -239,23 +297,60 @@ function closeDocument() {
   say("");
 }
 
+// ---------- memos ----------
+// Under which page each memo belongs: the nearest to where jhwp expects it that has the
+// words before it. rhwp draws no memos itself.
+const FAR = 12; // pages it is looked for on either side
+const LETTERS = /[^\p{L}\p{N}]/gu;
+function placeMemos(memos, doc) {
+  const said = new Map();
+  const textOf = i => {
+    if (!said.has(i)) said.set(i, new DOMParser().parseFromString(doc.renderSvg(i), "image/svg+xml").documentElement.textContent.replace(LETTERS, ""));
+    return said.get(i);
+  };
+  const out = new Map();
+  let from = 0; // they come in reading order
+  for (const { page, before, element } of memos) {
+    const guess = Math.min(Math.max(page, from), doc.pageCount - 1);
+    const words = before.replace(LETTERS, "").slice(-14);
+    const near = Array.from({ length: 2 * FAR + 1 }, (_, i) => guess + (i % 2 ? (i + 1) / 2 : -i / 2)).filter(i => i >= 0 && i < doc.pageCount);
+    const at = (words.length > 1 ? near.find(i => textOf(i).includes(words)) : undefined) ?? guess;
+    from = at;
+    if (!out.has(at)) {
+      const list = document.createElement("aside");
+      list.className = "page-memos";
+      list.setAttribute("aria-label", `${at + 1}쪽의 메모`);
+      out.set(at, list);
+    }
+    out.get(at).append(element);
+  }
+  return out;
+}
+
 // ---------- pages ----------
 function pageInView() {
   const list = current.sheets;
   const box = viewer.getBoundingClientRect();
   const middle = box.top + box.height / 2;
-  let low = 0;
-  let high = list.length - 1;
-  while (low < high) {
-    const mid = (low + high) >> 1;
-    if (list[mid].getBoundingClientRect().bottom < middle) low = mid + 1;
-    else high = mid;
-  }
+  const low = pageAt(middle);
   // A sheet can stand for several pages: as far down as it is read.
   const sheet = list[low];
   const last = list.lastIndexOf(sheet);
   const { top, height } = sheet.getBoundingClientRect();
   return low + Math.min(last - low, Math.max(0, Math.floor((middle - top) / height * (last - low + 1))));
+}
+
+// The first page that reaches down to y on the screen.
+function pageAt(y) {
+  const list = current.sheets;
+  let low = 0;
+  let high = list.length - 1;
+  while (low < high) {
+    const mid = (low + high) >> 1;
+    if (list[mid].getBoundingClientRect().bottom < y) low = mid + 1;
+    else high = mid;
+  }
+  return low;
 }
 
 function updatePageLabel() {
@@ -294,15 +389,26 @@ function findPage(number) {
   return best;
 }
 
-// Keeps the spot in the middle of the screen where it was.
-function setZoom(level) {
-  const x = (viewer.scrollLeft + viewer.clientWidth / 2) / viewer.scrollWidth;
-  const y = (viewer.scrollTop + viewer.clientHeight / 2) / viewer.scrollHeight;
+// Keeps the given spot of the screen, or its middle, on the same place of the page.
+function setZoom(level, spot) {
+  const box = viewer.getBoundingClientRect();
+  const { x, y } = spot ?? { x: box.left + viewer.clientWidth / 2, y: box.top + viewer.clientHeight / 2 };
+  const page = current.sheets[pageAt(y)];
+  const place = () => { // of the page on the screen, and of its frame on the page
+    const [fx, fy, fw, fh] = frameOf(page);
+    return { box: page.getBoundingClientRect(), fx, fy, fw, fh };
+  };
+  const was = place();
+  const [px, py] = [was.fx + (x - was.box.left) / was.box.width * was.fw, was.fy + (y - was.box.top) / was.box.height * was.fh];
+  const reframe = !!ZOOMS[zoom].whole !== !!ZOOMS[level].whole;
   zoom = level;
-  pages.style.width = `${ZOOMS[zoom] * 100}%`;
-  pages.style.setProperty("--zoom", ZOOMS[zoom]);
-  viewer.scrollTo(x * viewer.scrollWidth - viewer.clientWidth / 2, y * viewer.scrollHeight - viewer.clientHeight / 2);
-  $("zoomLabel").textContent = `${Math.round(ZOOMS[zoom] * 100)}%`;
+  const { scale, whole } = ZOOMS[zoom];
+  pages.style.width = `${scale * 100}%`;
+  pages.style.setProperty("--zoom", scale);
+  if (reframe) current.sheets.forEach(sizePage);
+  const now = place();
+  viewer.scrollBy(now.box.left + (px - now.fx) / now.fw * now.box.width - x, now.box.top + (py - now.fy) / now.fh * now.box.height - y);
+  $("zoomLabel").textContent = whole ? "쪽 전체" : `${Math.round(scale * 100)}%`;
   $("zoomOut").disabled = zoom === 0;
   $("zoomIn").disabled = zoom === ZOOMS.length - 1;
 }
@@ -319,9 +425,9 @@ $("pasteBtn").addEventListener("click", async () => {
   }
   await openText(text);
 });
-for (const id of ["originalBtn", "tryOriginalBtn", "noticeBtn"]) $(id).addEventListener("click", () => switchTo(true));
+for (const id of ["originalBtn", "tryOriginalBtn", "noticeBtn"]) $(id).addEventListener("click", () => switchTo(false));
 $("fontBtn").addEventListener("click", needSerif);
-$("readingBtn").addEventListener("click", () => switchTo(false));
+$("readingBtn").addEventListener("click", () => switchTo(true));
 $("pageLabel").addEventListener("click", () => {
   const { numbers } = current;
   const printed = numbers.some((n, i) => n !== i + 1);
@@ -350,6 +456,17 @@ $("fileInput").addEventListener("change", async event => {
 $("closeDocBtn").addEventListener("click", closeDocument);
 $("zoomIn").addEventListener("click", () => setZoom(zoom + 1));
 $("zoomOut").addEventListener("click", () => setZoom(zoom - 1));
+// A double tap comes closer to that spot, another goes back.
+const comeCloser = ({ target, clientX: x, clientY: y }) => { if (target.closest(".page")) setZoom(zoom === FIT || zoom === 0 ? CLOSE : FIT, { x, y }); };
+let down = null, tapped = null;
+pages.addEventListener("pointerdown", event => { down = event.isPrimary ? event : null; if (!down) tapped = null; });
+pages.addEventListener("pointerup", event => {
+  if (event.pointerType === "mouse") return;
+  const near = (a, b, far) => a && Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) < far;
+  if (!near(down, event, 10) || event.timeStamp - down.timeStamp > 300) { tapped = null; return; }
+  if (near(tapped, event, 40) && event.timeStamp - tapped.timeStamp < 350) { tapped = null; comeCloser(event); } else tapped = event;
+});
+pages.addEventListener("dblclick", event => { if (event.pointerType !== "touch" && matchMedia("(pointer: fine)").matches) comeCloser(event); });
 viewer.addEventListener("scroll", updatePageLabel, { passive: true });
 addEventListener("resize", updatePageLabel);
 

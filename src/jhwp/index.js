@@ -1,7 +1,8 @@
 // The only entrance to jhwp, a read-only HWP/HWPX engine in plain JavaScript.
 // Nothing here may import viewer code: jhwp is meant to move to its own repository.
 // The page also needs jhwp.css.
-import { readHwpx } from "./hwpx.js";
+import { hasMemos, readHwpx } from "./hwpx.js";
+import { memosOf } from "./memos.js";
 import { render } from "./render.js";
 
 export { JhwpError } from "./model.js";
@@ -31,4 +32,11 @@ export const read = bytes => READERS[detectFormat(bytes)](bytes);
 // scroller is the element the page scrolls in, if it is not the window.
 export async function open(bytes, { scroller } = {}) {
   return render(await read(bytes), { scroller });
+}
+
+// The memos of a document for showing under pages that something else drew. Resolves to
+// { page, before, element }[] in reading order: the index of the page if jhwp knows it, or
+// its guess, the words the memo stands after, and the memo itself. Throws like open.
+export async function memos(bytes) {
+  return await hasMemos(bytes) ? memosOf(await read(bytes)) : [];
 }

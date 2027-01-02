@@ -1,11 +1,16 @@
 // How the viewer and jhwp work together, with a stand-in for jhwp so that failures can
-// be made at will: reading view, original look on demand, and what a failure offers.
+// be made at will: the original look first, memos under its pages, large letters on demand,
+// and what a failure offers.
 const { chromium, webkit, devices } = require("playwright");
 const { serve } = require("./server.cjs");
 const { makeSamples } = require("./samples.cjs");
 
 const STAND_IN = `
 export class JhwpError extends Error { handOff = false; }
+export async function memos(bytes) {
+  if (window.quiet) throw Object.assign(new JhwpError("암호"), { handOff: true });
+  return (window.memos ?? []).map(([page, before]) => ({ page, before, element: Object.assign(document.createElement("p"), { className: "jhwp-memo", textContent: "메모 글" }) }));
+}
 export const canOpen = bytes => bytes[0] === 0x50;
 export async function open(bytes) {
   if (window.quiet) throw Object.assign(new JhwpError("암호"), { handOff: true });
@@ -40,12 +45,50 @@ export async function open(bytes) {
     const pick = (name, buffer) => page.setInputFiles("#fileInput", { name, mimeType: "application/octet-stream", buffer });
     const original = () => page.waitForSelector(".page svg", { timeout: 60000 });
 
-    await page.goto(server.url);
-    await pick("신청서.hwpx", even);
-    await page.waitForSelector("#reading:not([hidden])");
-    assert(await page.textContent("#docName") === "신청서.hwpx" && await page.isVisible("#originalBtn") && !await page.isVisible("#readingBtn") && !await page.isVisible("#zoomIn") && !await page.isVisible("#empty"), "a document jhwp opens is shown for reading");
-    assert(await page.evaluate(() => document.getElementById("viewer").scrollWidth <= innerWidth) && !wasm.length, "it fits the width and downloads no WASM");
+    const ready = () => page.waitForFunction(() => document.getElementById("busy").hidden);
     const label = () => page.textContent("#pageLabel");
+    const readLarge = async () => { await page.tap("#readingBtn"); await page.waitForSelector("#reading:not([hidden])"); await ready(); };
+    const PAGES = 12;
+
+    await page.goto(server.url);
+    await page.evaluate(() => { window.memos = [[0, "3쪽 휴가 신청서"], [4, "없는 글"], [5, ""]]; });
+    await pick("신청서.hwpx", even);
+    await original();
+    await ready();
+    assert(await page.isVisible("#readingBtn") && await page.isVisible("#zoomIn") && !await page.isVisible("#originalBtn") && !await page.isVisible("#reading"), "a document opens in the original look, large letters one tap away");
+    const under = await page.evaluate(() => [...document.querySelectorAll(".page-memos")].map(m => [Number(m.previousElementSibling.dataset.index), m.children.length]));
+    assert(JSON.stringify(under) === "[[2,1],[4,1],[5,1]]", `memos stand under the page that has their words, or where jhwp expects them ${JSON.stringify(under)}`);
+
+    // Margins are cut off, but nothing that is in them
+    const look = () => page.evaluate(() => { const p = document.querySelector(".page"), s = p.querySelector("svg"), [x, y, w, h] = s.getAttribute("viewBox").split(" ").map(Number); const r = p.getBoundingClientRect(); return { cut: w < s.getAttribute("width") * .97, ratio: r.height / r.width, zoom: document.getElementById("zoomLabel").textContent, inside: [...s.querySelectorAll("text")].every(t => { const b = t.getBoundingClientRect(); return b.left > r.left - 1 && b.right < r.right + 1; }) }; });
+    const fit = await look();
+    assert(fit.cut && fit.inside && fit.zoom === "100%", `the text fills the width, its margins cut off ${JSON.stringify(fit)}`);
+    await page.tap("#zoomOut");
+    const whole = await look();
+    assert(!whole.cut && Math.abs(whole.ratio - 297 / 210) < .02 && whole.zoom === "쪽 전체" && await page.isDisabled("#zoomOut"), `one step back shows the whole page ${JSON.stringify(whole)}`);
+    await page.tap("#zoomIn");
+
+    // A double tap comes closer to the spot, and goes back
+    const spot = () => page.evaluate(() => { const s = document.elementsFromPoint(250, 300).map(e => e.closest(".page")).find(Boolean).querySelector("svg"), q = new DOMPoint(250, 300).matrixTransform(s.getScreenCTM().inverse()); return [q.x, q.y]; });
+    const twice = async (pause = 0) => { await page.touchscreen.tap(250, 300); await page.waitForTimeout(pause); await page.touchscreen.tap(250, 300); };
+    const zoom = () => page.textContent("#zoomLabel");
+    const was = await spot();
+    await twice();
+    const now = await spot();
+    assert(await zoom() === "200%" && Math.hypot(now[0] - was[0], now[1] - was[1]) < 3, `a double tap enlarges the spot under the finger (${now} from ${was})`);
+    await page.evaluate(() => document.querySelector(".page-memos").scrollIntoView());
+    await page.waitForTimeout(100);
+    const memo = await page.evaluate(() => { document.getElementById("viewer").scrollLeft = 200; const r = document.querySelector(".page-memos").getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth; });
+    assert(memo, "memos stay as wide as the screen when the page is enlarged");
+    await page.evaluate(() => document.getElementById("viewer").scrollTo(0, 0));
+    await twice();
+    assert(await zoom() === "100%", "another goes back");
+    await twice(600);
+    assert(await zoom() === "100%", "two slow taps do nothing");
+
+    await readLarge();
+    assert(await page.textContent("#docName") === "신청서.hwpx" && await page.isVisible("#originalBtn") && !await page.isVisible("#readingBtn") && !await page.isVisible("#zoomIn") && !await page.locator(".page, .page-memos").count(), "large letters replace it");
+    assert(await page.evaluate(() => document.getElementById("viewer").scrollWidth <= innerWidth), "they fit the width");
     assert(await label() === "3쪽 · 1 / 5", `the page is shown, with the printed number if it differs (${await label()})`);
     await page.tap("#pageLabel");
     await page.fill("#pageInput", "9");
@@ -59,47 +102,59 @@ export async function open(bytes) {
     await page.fill("#pageInput", "4");
     await page.tap("#pageForm .primary");
     await page.waitForFunction(() => document.getElementById("pageLabel").textContent === "4쪽 · 2 / 5");
-    await page.tap("#originalBtn");
-    await original();
-    await page.waitForFunction(() => document.getElementById("pageLabel").textContent.startsWith("2 /"));
-    assert(await page.isVisible("#readingBtn") && await page.isVisible("#zoomIn"), "the original look opens at the page being read");
-    await page.tap("#readingBtn");
-    await page.waitForFunction(() => !document.getElementById("reading").hidden && document.getElementById("pageLabel").textContent === "4쪽 · 2 / 5");
-    assert(true, "and back again");
     await page.evaluate(() => { window.destroyed = 0; });
     await page.tap("#originalBtn");
     await original();
-    assert(await page.isVisible("#viewerTools") && !await page.isVisible("#reading") && !await page.isVisible("#originalBtn") && await page.evaluate(() => window.destroyed) === 1 && wasm.length === 1, "the original look replaces it and then downloads the engine");
+    await page.waitForFunction(n => document.getElementById("pageLabel").textContent === `2 / ${n}`, PAGES);
+    assert(await page.evaluate(() => window.destroyed) === 1 && !await page.isVisible("#reading"), "the original look opens at the page being read");
+    await ready();
+    await readLarge();
+    await page.waitForFunction(() => document.getElementById("pageLabel").textContent === "4쪽 · 2 / 5");
+    assert(wasm.length === 1, "and back again, with one download of the engine");
     await page.tap("#closeDocBtn");
+    assert(await page.isVisible("#empty") && !await page.isVisible("#originalBtn") && !await page.isVisible("#readingBtn") && await page.evaluate(() => !document.getElementById("readingBody").firstChild), "closing leaves nothing behind");
 
     await pick("고장.hwpx", Buffer.concat([even, Buffer.alloc(1)]));
+    await original();
+    await ready();
+    await page.tap("#readingBtn");
     await page.waitForSelector("#tryOriginalBtn:not([hidden])");
     assert((await page.textContent("#message")).startsWith("이 문서는 읽을 수 없습니다.") && await page.isVisible("#empty"), "a document jhwp cannot open says why and offers the original look");
     await page.tap("#tryOriginalBtn");
     await original();
     assert(await page.textContent("#docName") === "고장.hwpx" && !await page.isVisible("#tryOriginalBtn"), "the offer opens it");
+    await ready();
     await page.tap("#closeDocBtn");
 
     await pick("신청서.hwp", samples.hwp);
     await original();
-    assert(!await page.isVisible("#originalBtn"), "a format jhwp does not handle goes straight to the engine");
+    await ready();
+    assert(!await page.isVisible("#readingBtn") && !await page.locator(".page-memos").count(), "a format jhwp does not handle has no large letters");
     await page.tap("#closeDocBtn");
-    await pick("신청서.hwpx", even);
-    await page.waitForSelector("#reading:not([hidden])");
-    await page.tap("#closeDocBtn");
-    assert(await page.isVisible("#empty") && !await page.isVisible("#originalBtn") && await page.evaluate(() => !document.getElementById("readingBody").firstChild), "closing leaves nothing behind");
     await page.evaluate(() => { window.formulas = true; });
     await pick("시험지.hwpx", even);
-    await page.waitForSelector("#reading:not([hidden])");
+    await original();
+    await ready();
+    await readLarge();
     assert((await page.textContent("#readingNoticeText")).includes("수식 3개") && await page.isVisible("#noticeBtn"), "formulas: the original look is offered at the top");
     await page.tap("#noticeBtn");
     await original();
+    await ready();
     await page.tap("#closeDocBtn");
     await page.evaluate(() => { window.quiet = true; });
     await pick("암호.hwpx", even);
     await original();
-    assert(!await page.isVisible("#originalBtn") && !await page.isVisible("#reading"), "what jhwp hands off opens in the engine without a question");
+    await ready();
+    assert(!await page.isVisible("#readingBtn") && !await page.isVisible("#reading"), "what jhwp hands off has no large letters");
     assert(!errors.length, `no console errors ${errors.join(" | ")}`);
+
+    // Without the engine, as on a first visit that loses the network
+    await context.route(/\.wasm/, route => route.abort());
+    await page.goto(server.url);
+    await pick("신청서.hwpx", even);
+    await page.waitForSelector("#reading:not([hidden])", { timeout: 60000 });
+    await ready();
+    assert((await page.textContent("#toast")).includes("크게 읽기로 열었습니다") && await page.isVisible("#originalBtn"), "when the engine cannot be had the text can still be read");
     await browser.close();
   }));
   server.close();
