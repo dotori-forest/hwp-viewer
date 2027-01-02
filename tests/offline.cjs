@@ -10,14 +10,23 @@ function assert(cond, msg) { if (!cond) { console.error("FAIL:", msg); process.e
   const browser = await chromium.launch();
   const context = await browser.newContext({ viewport: { width: 390, height: 760 }, permissions: ["clipboard-read", "clipboard-write"] });
   const page = await context.newPage();
+  // Like a phone, which has no Korean serif, even where this computer has one.
+  await page.addInitScript(() => {
+    const measure = CanvasRenderingContext2D.prototype.measureText;
+    CanvasRenderingContext2D.prototype.measureText = function (text) { return text === "mil0123WQ" ? { width: 1 } : measure.call(this, text); };
+  });
+  const requests = [];
+  context.on("request", request => requests.push(request.url()));
   await page.goto(server.url);
   await page.evaluate(async () => { await navigator.serviceWorker.ready; });
   const files = () => page.evaluate(async () => (await (await caches.open("hwp-viewer")).keys()).map(r => r.url));
   assert(!(await files()).some(url => /vendor\/rhwp|\.woff2/.test(url)), "the engine is not stored before it is needed");
   await page.setInputFiles("#fileInput", { name: "a.hwpx", mimeType: "application/octet-stream", buffer: samples.hwpx });
   await page.waitForSelector("#reading:not([hidden])");
-  await page.waitForTimeout(300);
-  assert(!(await files()).some(url => /vendor\/rhwp|\.woff2/.test(url)), "reading HWPX neither downloads nor stores the engine");
+  const serif = async () => (await files()).filter(url => /myeongjo.*\.woff2/.test(url)).length;
+  for (let i = 0; i < 100 && await serif() < 2; i++) await page.waitForTimeout(100);
+  assert(await serif() === 2, "the serif font this document wants is kept on the device");
+  assert(!requests.some(url => /vendor\/rhwp/.test(url)) && !(await files()).some(url => /vendor\/rhwp/.test(url)), "reading HWPX neither downloads nor stores the engine");
   await page.click("#closeDocBtn");
   await page.setInputFiles("#fileInput", { name: "a.hwp", mimeType: "application/octet-stream", buffer: samples.hwp });
   await page.waitForSelector(".page svg text", { timeout: 60000 });
