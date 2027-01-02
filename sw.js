@@ -31,6 +31,7 @@ self.addEventListener("activate", event => event.waitUntil((async () => {
 
 self.addEventListener("message", event => {
   if (event.data === "keep-engine") event.waitUntil(keep(engineUrls));
+  if (event.data === "keep-fonts") event.waitUntil(keep([...engineUrls].filter(url => url.includes(".woff2"))));
 });
 
 self.addEventListener("fetch", event => {

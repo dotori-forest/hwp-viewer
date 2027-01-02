@@ -146,10 +146,13 @@ function readHeader(root) {
     }
     return levels;
   });
+  const border = table("borderFills", "borderFill", readBorder);
+  const hangul = children(child(list, "fontfaces"), "fontface").find(el => el.getAttribute("lang") === "HANGUL");
+  const fonts = new Map(children(hangul, "font").map(el => [el.getAttribute("id"), fontLook(el.getAttribute("face") ?? "")]));
   return {
-    text: table("charProperties", "charPr", readTextStyle),
-    paragraph: table("paraProperties", "paraPr", readParagraphStyle),
-    border: table("borderFills", "borderFill", readBorder),
+    text: table("charProperties", "charPr", el => readTextStyle(el, fonts)),
+    paragraph: table("paraProperties", "paraPr", el => readParagraphStyle(el, border)),
+    border,
     bullet: table("bullets", "bullet", el => (number(el, "useImage") ? "•" : el.getAttribute("char") ?? "")),
     nextNumber(id, level) {
       if (!lists.has(id)) return "";
@@ -159,13 +162,25 @@ function readHeader(root) {
   };
 }
 
+// What matters of a font is whether it has serifs and is heavy by itself. The kind saved
+// in the file calls most serif fonts gothic, so the name decides.
+const SERIF = /바탕|명조|batang|myeongjo|myungjo|궁서|gungsuh|혜서|haeseo|순명|부리|serif|times|garamond|georgia|cambria/i;
+const SANS = /산세리프|sans|돋움|고딕|dotum|gothic/i;
+const HEAVY = /헤드라인|견고딕|견명조|태고딕|태명조|울릉도|bold|black|heavy|\bEB$/i;
+const fontLook = face => ({ serif: SERIF.test(face) && !SANS.test(face), heavy: HEAVY.test(face) && !/semi ?light|demi ?light/i.test(face) });
+
 const LINES = /^(SOLID|DASH|DOT|DASH_DOT|DASH_DOT_DOT|LONG_DASH|CIRCLE|DOUBLE_SLIM|SLIM_THICK|THICK_SLIM|SLIM_THICK_SLIM|WAVE|DOUBLEWAVE)$/;
 
-function readTextStyle(el) {
+function readTextStyle(el, fonts) {
   const style = {};
+  const font = fonts.get(child(el, "fontRef")?.getAttribute("hangul"));
+  if (font?.serif) style.serif = true;
+  const spacing = number(child(el, "spacing"), "hangul") / 100;
+  if (Math.abs(spacing) >= .02) style.spacing = Math.max(-.1, Math.min(.5, spacing));
   const size = points(el, "height") * number(child(el, "relSz"), "hangul", 100) / 100;
   if (size > 0) style.size = size;
   for (const name of ["bold", "italic"]) if (child(el, name)) style[name] = true;
+  if (font?.heavy) style.bold = true;
   const line = child(el, "underline")?.getAttribute("type");
   if (line === "BOTTOM") style.underline = true;
   // "3D" is what Hangul writes when there is no line.
@@ -179,7 +194,7 @@ function readTextStyle(el) {
   return style;
 }
 
-function readParagraphStyle(el) {
+function readParagraphStyle(el, borders) {
   // Newer measurements are in "case"; "default" repeats them doubled for old programs.
   const from = name => {
     for (const branch of children(el, "switch")) {
@@ -192,11 +207,22 @@ function readParagraphStyle(el) {
   const align = child(el, "align")?.getAttribute("horizontal") ?? "";
   if (/^(CENTER|DISTRIBUTE)/.test(align)) style.align = "center";
   else if (align === "RIGHT") style.align = "right";
+  // Lines that may break inside words fill the width without wide gaps.
+  else if (align === "JUSTIFY" && child(el, "breakSetting")?.getAttribute("breakNonLatinWord") === "BREAK_WORD") style.align = "justify";
   const margin = from("margin");
   const left = points(child(margin, "left"), "value");
   const indent = points(child(margin, "intent"), "value");
   if (left > 0) style.left = left;
   if (indent) style.indent = indent;
+  const [before, after] = ["prev", "next"].map(name => points(child(margin, name), "value"));
+  if (before > 0) style.before = before;
+  if (after > 0) style.after = after;
+  const spacing = from("lineSpacing");
+  if (spacing?.getAttribute("type") === "PERCENT") style.line = number(spacing, "value", 160) / 100;
+  else if (/^(FIXED|AT_LEAST)$/.test(spacing?.getAttribute("type"))) style.lineHeight = points(spacing, "value");
+  const frame = child(el, "border");
+  const around = borders.get(frame?.getAttribute("borderFillIDRef"));
+  if (around?.borders || around?.fill) style.frame = { ...around, connect: number(frame, "connect") === 1 };
   const head = from("heading");
   const kind = head?.getAttribute("type");
   if (kind && kind !== "NONE") {
@@ -211,10 +237,20 @@ function readBorder(el) {
   const side = name => {
     const line = child(el, `${name}Border`);
     if (!line || (line.getAttribute("type") ?? "NONE") === "NONE") return null;
-    return { width: number(line, "width", .1) * 72 / 25.4, color: colour(line.getAttribute("color")) ?? "#000000" };
+    const kind = line.getAttribute("type");
+    const shape = /^(DASH|LONG_DASH)/.test(kind) ? "dashed" : /^(DOT|CIRCLE)/.test(kind) ? "dotted" : /DOUBLE|SLIM/.test(kind) ? "double" : null;
+    return { width: number(line, "width", .1) * 72 / 25.4, ...(shape && { shape }), color: colour(line.getAttribute("color")) ?? "#000000" };
   };
   const borders = { top: side("top"), right: side("right"), bottom: side("bottom"), left: side("left") };
-  return { fill: readFill(el), borders: Object.values(borders).some(Boolean) ? borders : null };
+  const gradient = readGradient(el);
+  return { fill: readFill(el), ...(gradient && { gradient }), borders: Object.values(borders).some(Boolean) ? borders : null };
+}
+
+function readGradient(el) {
+  const found = child(child(el, "fillBrush"), "gradation");
+  if (found?.getAttribute("type") !== "LINEAR") return null;
+  const colors = children(found, "color").map(c => colour(c.getAttribute("value")));
+  return colors.length > 1 && colors.every(Boolean) ? { angle: number(found, "angle"), colors: colors.slice(0, 8) } : null;
 }
 
 function readFill(el) {
@@ -234,7 +270,7 @@ const CONTROLS = { checkBtn: "check", radioBtn: "radio", btn: "button", comboBox
 const FRAMES = { CIRCLE: "circle", REVERSAL_CIRCLE: "circle-fill", RECTANGLE: "box", REVERSAL_RECTANGLE: "box-fill" };
 
 function readSection(root, shapes, budget) {
-  const section = { blocks: [], headers: [], footers: [] };
+  const section = { width: pageOf(root).width / 100, blocks: [], headers: [], footers: [] };
   const outlineList = root.getElementsByTagNameNS("*", "secPr")[0]?.getAttribute("outlineShapeIDRef");
   let deleted = false; // inside text removed with change tracking on
   let marked = null; // highlighter colour
@@ -291,7 +327,11 @@ function readSection(root, shapes, budget) {
     }
     const open = links.length;
     inlines();
-    links.length = Math.min(links.length, open); // a field left open must not link the rest
+    closeFields(open, out.inlines); // a field left open must not link the rest
+    if (!out.inlines.length) { // the height of an empty line
+      const size = shapes.text.get(child(p, "run")?.getAttribute("charPrIDRef"))?.size;
+      if (size) out.size = size;
+    }
     return startedDeleted && deleted && !out.inlines.length ? null : out;
   }
 
@@ -368,17 +408,26 @@ function readSection(root, shapes, budget) {
     }
   }
 
+  // A memo stands after the words it is about.
+  function closeFields(from, out) {
+    for (const { memo } of links.splice(from)) if (memo) out.push(memo);
+  }
+  function memo(el) {
+    const said = name => children(child(el, "parameters")).find(c => c.getAttribute("name") === name)?.textContent.trim();
+    const [author, date] = [said("Author"), said("CreateDateTime")?.match(/^\d{4}-\d\d-\d\d/)?.[0]];
+    return { type: "note", kind: "memo", ...(author && { author }), ...(date && { date }), blocks: list(child(el, "subList")) };
+  }
+
   function control(el, out) {
     const name = el.localName;
     if (name === "header" || name === "footer") section[`${name}s`].push(list(child(el, "subList")));
     else if (name === "footNote" || name === "endNote") {
       out.push({ type: "note", kind: name.toLowerCase(), number: number(el, "number") || undefined, blocks: list(child(el, "subList")) });
     } else if (name === "fieldBegin") {
-      links.push({ id: el.getAttribute("id"), href: el.getAttribute("type") === "HYPERLINK" ? fieldAddress(el) : null });
-      if (child(el, "subList")) out.push({ type: "note", kind: "memo", blocks: list(child(el, "subList")) });
+      links.push({ id: el.getAttribute("id"), href: el.getAttribute("type") === "HYPERLINK" ? fieldAddress(el) : null, memo: child(el, "subList") ? memo(el) : null });
     } else if (name === "fieldEnd") {
       const at = links.findLastIndex(link => link.id === el.getAttribute("beginIDRef"));
-      if (at >= 0) links.splice(at);
+      if (at >= 0) closeFields(at, out);
     } else if (name === "autoNum" && !/NOTE$/.test(el.getAttribute("numType") ?? "")) {
       const format = child(el, "autoNumFormat");
       out.push({ type: "number", text: `${format?.getAttribute("prefixChar") ?? ""}${number(el, "num", 1)}${format?.getAttribute("suffixChar") ?? ""}` });
@@ -393,18 +442,24 @@ function readSection(root, shapes, budget) {
       const [at, span, size] = ["cellAddr", "cellSpan", "cellSz"].map(name => child(tc, name));
       const inner = child(tc, "subList");
       const [row, col] = [number(at, "rowAddr"), number(at, "colAddr")];
-      const { fill, borders } = shapes.border.get(tc.getAttribute("borderFillIDRef")) ?? {};
+      const { fill, gradient, borders } = shapes.border.get(tc.getAttribute("borderFillIDRef")) ?? {};
       const zone = fill ? null : zones.findLast(z => row >= number(z, "startRowAddr") && row <= number(z, "endRowAddr") && col >= number(z, "startColAddr") && col <= number(z, "endColAddr"));
       const colour = fill ?? shapes.border.get(zone?.getAttribute("borderFillIDRef"))?.fill;
       const vertical = { CENTER: "middle", BOTTOM: "bottom" }[inner?.getAttribute("vertAlign")];
       cells.push({
         row, col, rowSpan: Math.max(1, number(span, "rowSpan", 1)), colSpan: Math.max(1, number(span, "colSpan", 1)),
         width: points(size, "width"), height: points(size, "height"),
-        ...(number(tc, "header") && { header: true }), ...(colour && { fill: colour }), ...(borders && { borders }), ...(vertical && { vertical }),
+        ...(number(tc, "header") && { header: true }), ...(colour && { fill: colour }), ...(gradient && { gradient }), ...(borders && { borders }), ...(vertical && { vertical }),
         blocks: list(inner),
       });
     }
-    return { type: "table", rows: number(el, "rowCnt"), cols: number(el, "colCnt"), cells, inLine: inLine(el) };
+    return { type: "table", rows: number(el, "rowCnt"), cols: number(el, "colCnt"), cells, height: points(child(el, "sz"), "height"), inLine: inLine(el), ...placeOf(el) };
+  }
+
+  // Where an object that text flows past stands.
+  function placeOf(el) {
+    const at = { CENTER: "center", RIGHT: "right" }[child(el, "pos")?.getAttribute("horzAlign")];
+    return at && !inLine(el) ? { place: at } : {};
   }
 
   function picture(el) {
@@ -432,9 +487,11 @@ function readSection(root, shapes, budget) {
     const name = el.localName;
     const box = child(el, "drawText");
     if (box) {
-      const line = child(el, "lineShape")?.getAttribute("style") ?? "NONE";
+      const shape = child(el, "lineShape");
+      const line = (shape?.getAttribute("style") ?? "NONE") !== "NONE" && { width: points(shape, "width"), color: colour(shape.getAttribute("color")) ?? "#000000" };
+      const size = points(child(el, "sz"), "width") || points(child(el, "curSz"), "width");
       const fill = readFill(el);
-      out.push({ type: "textbox", blocks: list(child(box, "subList")), ...(fill && { fill }), ...(line !== "NONE" && { line: true }), inLine: inLine(el), ...caption(el) });
+      out.push({ type: "textbox", blocks: list(child(box, "subList")), ...(fill && { fill }), ...(line && { borders: { top: line, right: line, bottom: line, left: line } }), ...(size > 0 && { width: size }), ...placeOf(el), inLine: inLine(el), ...caption(el) });
     } else if (name !== "container") {
       out.push({ type: "placeholder", what: "drawing", ...(/^(rect|line|connectLine)$/.test(name) && { plain: true }), ...caption(el) });
     }

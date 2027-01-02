@@ -4,29 +4,34 @@
 //
 // Document  { format: "hwpx" | "hwp", sections: Section[], images: Map<ref, () => Promise<Uint8Array>>, pages }
 //   pages is { count, numbers }: the printed number of every page, or null when unknown
-// Section   { blocks: Paragraph[], headers: Paragraph[][], footers: Paragraph[][] }
+// Section   { width: of the text area, blocks: Paragraph[], headers: Paragraph[][], footers: Paragraph[][] }
 // Paragraph { type: "paragraph", marker?: string, style?: ParagraphStyle, inlines: Inline[] }
 //   Those of the body also have page, its index, endPage when a table in it ends on a
 //   later one, and continued: true for the rest of a paragraph cut at the end of a page.
+//   size is the letter size of a paragraph without anything in it.
 //   marker is a number or bullet the program generates; it is never part of the text.
-// ParagraphStyle { align?: "center" | "right", left?, indent?, outline?: 0-based level }
+// ParagraphStyle { align?: "center" | "right" | "justify", left?, indent?, before?, after?,
+//   line?: times the letter size, or lineHeight?, outline?: 0-based level, frame?: { fill, borders, connect } }
 // Inline, in reading order:
 //   { type: "text", text, style?: TextStyle, href?, shape? }   a line break is "\n", a tab "\t"
 //     (the tab before a page number in a table of contents is TO_RIGHT); shape is how
 //     characters typed over each other are framed: "circle" | "box", "-fill" added, or "overlap"
 //   { type: "number", text }                  generated in the line, such as a caption's
 //   { type: "control", kind: "check" | "radio" | "button" | "select" | "edit", text, checked? }
-//   { type: "table", rows, cols, cells: Cell[], inLine, caption?: Caption }
+//   { type: "table", rows, cols, cells: Cell[], height?, inLine, place?: "center" | "right", caption?: Caption }
 //   { type: "image", ref, width, height, inLine, crop?, rotate?, alt?, href?, caption?: Caption }
 //     crop is { left, top, width, height } in parts of the picture
-//   { type: "textbox", blocks: Paragraph[], fill?, line?: boolean, inLine, caption?: Caption }
+//   { type: "textbox", blocks: Paragraph[], fill?, borders?, width?, inLine, place?, caption?: Caption }
 //     inLine objects stand in the line like a letter; text flows past the others
-//   { type: "note", kind: "footnote" | "endnote" | "memo", number?, blocks: Paragraph[] }
+//   { type: "note", kind: "footnote" | "endnote" | "memo", number?, author?, date?, blocks: Paragraph[] }
+//     a memo stands after the words it is about
 //   { type: "placeholder", what: "equation" | "chart" | "ole" | "video" | "drawing", plain?, caption?: Caption }
 //     plain marks a line or an empty rectangle, which carries nothing to read
-// TextStyle { size?, bold?, italic?, underline?, strike?, color?, background?, script?: "sup" | "sub", ruby? }
-// Cell      { row, col, rowSpan, colSpan, header?, width, height, fill?, vertical?, borders?, blocks: Paragraph[] }
-//   borders is { top, right, bottom, left }, each { width, color } or null
+// TextStyle { size?, bold?, italic?, underline?, strike?, color?, background?, script?: "sup" | "sub", ruby?,
+//   serif?, spacing?: between letters, in parts of their size }
+// Cell      { row, col, rowSpan, colSpan, header?, width, height, fill?, gradient?, vertical?, borders?, blocks: Paragraph[] }
+//   gradient is { angle, colors } from the top down, fill then being their average
+//   borders is { top, right, bottom, left }, each { width, color, shape?: "dashed" | "dotted" | "double" } or null
 // Caption   Paragraph[], beside captionFirst: true when it stands above
 
 // A document that goes past these is refused instead of freezing the phone.
@@ -51,7 +56,7 @@ export const paragraph = inlines => ({ type: "paragraph", inlines });
 export const placeholder = what => ({ type: "placeholder", what });
 
 // Visits every paragraph and object in reading order. A paragraph comes before
-// what is anchored in it. visit(node, place), place being "body", "note" or "margin".
+// what is anchored in it. visit(node, place), place being "body", "note", "memo" or "margin".
 export function walk(doc, visit) {
   const blocks = (list, place) => {
     for (const p of list) {
@@ -59,7 +64,7 @@ export function walk(doc, visit) {
       for (const inline of p.inlines) {
         if (inline.type === "text") continue;
         visit(inline, place);
-        const inner = inline.type === "note" ? "note" : place;
+        const inner = inline.type !== "note" ? place : inline.kind === "memo" ? "memo" : "note";
         for (const cell of inline.cells ?? []) blocks(cell.blocks, inner);
         if (inline.blocks) blocks(inline.blocks, inner);
         if (inline.caption) blocks(inline.caption, inner);

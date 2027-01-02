@@ -21,7 +21,7 @@ assert.deepEqual(order, ["b가", "b나", "b다", "b라", "n주", "b마", "m머�
 
 const want = doc(line("첫 문단"), paragraph([table([line("칸")])]), line("끝"));
 assert.deepEqual(compare(want, want).body, { total: 5, missing: 0, extra: 0, moved: 0 });
-assert.deepEqual(compare(want, doc(line("첫문단"), line("끝"))), { body: { total: 5, missing: 1, extra: 0, moved: 0 }, note: { total: 0, missing: 0, extra: 0, moved: 0 }, margin: { total: 3, missing: 0, extra: 0, moved: 0 }, tables: [1, 0], images: [0, 0] });
+assert.deepEqual(compare(want, doc(line("첫문단"), line("끝"))), { body: { total: 5, missing: 1, extra: 0, moved: 0 }, note: { total: 0, missing: 0, extra: 0, moved: 0 }, memo: { total: 0, missing: 0, extra: 0, moved: 0 }, margin: { total: 3, missing: 0, extra: 0, moved: 0 }, tables: [1, 0], images: [0, 0] });
 assert.deepEqual(compareLines(["가나", "다라"], ["가나", "다라", "다라"]), { total: 4, missing: 0, extra: 2, moved: 0 });
 assert.deepEqual(compareLines(["가나", "다라", "마바"], ["다라", "마바", "가나"]), { total: 6, missing: 0, extra: 0, moved: 2 });
 assert.deepEqual(compareLines(["가나다라"], ["가나", "다마"]), { total: 4, missing: 1, extra: 1, moved: 0 });

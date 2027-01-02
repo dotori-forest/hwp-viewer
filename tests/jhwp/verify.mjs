@@ -36,10 +36,28 @@ async function openInPage(url) {
   const viewer = document.getElementById("viewer");
   const overflow = viewer.scrollWidth - viewer.clientWidth;
   times.layout = lap();
+  // The sheet cuts off what hangs over its edge, which may only be spaces.
+  const limit = body.getBoundingClientRect().right + 1;
+  const outside = rects => [...rects].some(r => r.width && r.right > limit);
+  let hidden = 0;
+  const shown = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+  while (shown.nextNode()) {
+    const node = shown.currentNode;
+    if (!node.data.trim() || node.parentElement.closest(".jhwp-scroll")) continue;
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    if (!outside(range.getClientRects())) continue;
+    for (let i = 0; i < node.length; i++) {
+      if (!node.data[i].trim()) continue;
+      range.setStart(node, i); range.setEnd(node, i + 1);
+      if (outside(range.getClientRects())) hidden++;
+    }
+  }
+  hidden += [...element.querySelectorAll(".jhwp-picture")].filter(img => !img.closest(".jhwp-scroll") && outside([img.getBoundingClientRect()])).length;
   const counts = {};
   const nodes = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
   while (nodes.nextNode()) {
-    if (nodes.currentNode.parentElement.closest(".jhwp-missing, .jhwp-marker, .jhwp-number, .jhwp-page-number, .jhwp-control")) continue;
+    if (nodes.currentNode.parentElement.closest(".jhwp-missing, .jhwp-marker, .jhwp-number, .jhwp-page-number, .jhwp-memo-mark, .jhwp-memo-number, .jhwp-memo-by, .jhwp-control")) continue;
     for (const c of nodes.currentNode.data) counts[c] = (counts[c] ?? 0) + 1;
   }
   const edge = body.getBoundingClientRect().right + 1;
@@ -47,14 +65,14 @@ async function openInPage(url) {
   const size = { height: element.offsetHeight, nodes: element.getElementsByTagName("*").length, scrolling: element.querySelectorAll(".jhwp-scroll[tabindex]").length };
   destroy();
   body.replaceChildren();
-  return { model: { ...doc, images: undefined }, missing, counts, overflow, cut, times, size };
+  return { model: { ...doc, images: undefined }, missing, counts, overflow, cut: cut + hidden, times, size };
 }
 
 // The characters a page must show for this model: body only, drawn as render.js draws them.
 function expected(doc) {
   const counts = {};
   walk(doc, (node, place) => {
-    if (node.type !== "paragraph" || place !== "body") return;
+    if (node.type !== "paragraph" || !/^(body|memo)$/.test(place)) return;
     for (const i of node.inlines) {
       if (i.type !== "text" || !i.text.trim()) continue;
       const shown = framedNumber(i.text)?.text ?? parts(i.text).map(p => p.text ?? p).join("");
@@ -170,7 +188,7 @@ function report(results, seconds, browserName) {
   console.log(`${browserName}: ${all.length} documents in ${seconds}s, read ${read.length}, left to rhwp ${all.filter(([, r]) => r.handOff).length}`);
   list("crashed", all.filter(([, r]) => r.crash).map(([f, r]) => `${f} ${r.crash}`));
   list("refused", all.filter(([, r]) => r.error && !r.handOff).map(([f, r]) => `${f} ${r.error}`));
-  for (const place of ["body", "note", "margin"]) {
+  for (const place of ["body", "note", "memo", "margin"]) {
     const total = sum(r => r.compare[place].total);
     console.log(`${place}: missing ${percent(sum(r => r.compare[place].missing), total)}, extra ${sum(r => r.compare[place].extra)}, moved ${sum(r => r.compare[place].moved)}`);
     list("differs", read.filter(([, r]) => ["missing", "extra", "moved"].some(k => r.compare[place][k])).map(([f, r]) => `${f} ${JSON.stringify(r.compare[place])}`));

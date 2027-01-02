@@ -82,9 +82,9 @@ async function openReading(bytes, name, page) {
   setBusy("문서를 여는 중…");
   await new Promise(resolve => setTimeout(resolve, 50));
   try {
-    const { element, pages: sheets, numbers, missing, destroy } = await jhwp.open(bytes, { scroller: viewer });
+    const { element, pages: sheets, numbers, missing, serif, destroy } = await jhwp.open(bytes, { scroller: viewer });
     closeDocument();
-    current = { name, destroy, reading: true, sheets, numbers };
+    current = { name, destroy, reading: true, sheets, numbers, serif };
     $("readingBody").replaceChildren(element);
     // What this view only marks is worth seeing in the original look first.
     const count = [["수식", missing.equation], ["차트", missing.chart]].filter(([, n]) => n).map(([what, n]) => `${what} ${n}개`).join(", ");
@@ -92,6 +92,7 @@ async function openReading(bytes, name, page) {
     $("readingNoticeText").textContent = `이 문서의 ${count}는 이 화면에서 볼 수 없습니다.`;
     $("reading").hidden = false;
     showBar();
+    offerSerif();
     viewer.scrollTo(0, 0);
     if (page) goTo(page);
     updatePageLabel();
@@ -103,6 +104,54 @@ async function openReading(bytes, name, page) {
   }
   offerOther({ bytes, name });
   return true;
+}
+
+// ---------- serif letters ----------
+// Phones have no serif Hangul. The font of the original look (1.1MB) gives it, but is only
+// downloaded when asked for; once it is on the device it is used without asking.
+const SERIF = "Nanum Myeongjo";
+let serifReady = false;
+
+// A font that is there gives Latin letters other widths than the fallback has.
+function installed(font) {
+  const pen = document.createElement("canvas").getContext("2d");
+  const width = family => { pen.font = `40px ${family}`; return pen.measureText("mil0123WQ").width; };
+  return width(`"${font}", monospace`) !== width("monospace");
+}
+
+async function offerSerif() {
+  $("fontBtn").hidden = true;
+  if (!current.serif || serifReady || ["AppleMyungjo", "Noto Serif KR"].some(installed)) return;
+  const kept = [...document.fonts].some(font => font.family.includes(SERIF) && font.status === "loaded")
+    || await globalThis.caches?.open("hwp-viewer").then(cache => cache.keys()).then(keys => ["nanum-myeongjo.woff2", "nanum-myeongjo-bold.woff2"].every(name => keys.some(key => key.url.includes(name)))).catch(() => false);
+  if (kept) useSerif();
+  else $("fontBtn").hidden = !current?.reading;
+}
+
+function useSerif() {
+  serifReady = true;
+  $("fontBtn").hidden = true;
+  $("reading").classList.add("with-serif");
+}
+
+async function downloadSerif() {
+  const button = $("fontBtn");
+  button.disabled = true;
+  button.textContent = "받는 중…";
+  const page = current?.reading ? pageInView() : 0;
+  try {
+    const loaded = await Promise.all(["400", "700"].map(weight => document.fonts.load(`${weight} 16px "${SERIF}"`, "가")));
+    if (loaded.some(fonts => !fonts.length)) throw new Error("font not loaded");
+    useSerif();
+    if (current?.reading && pageInView() !== page) goTo(page); // other letters, other heights
+    navigator.serviceWorker?.ready.then(({ active }) => active.postMessage("keep-fonts"));
+  } catch {
+    button.textContent = "다시 받기";
+    button.disabled = false;
+    return;
+  }
+  button.disabled = false;
+  button.textContent = "명조 글꼴 받기";
 }
 
 function offerOther(next) {
@@ -134,6 +183,7 @@ function showBar() {
   $("docName").textContent = document.title = current.name;
   for (const id of ["docChip", "openBtn", "viewerTools"]) $(id).hidden = false;
   for (const id of ["zoomOut", "zoomLabel", "zoomIn"]) $(id).hidden = !!current.reading;
+  $("fontBtn").hidden = true;
   $("empty").hidden = true;
 }
 
@@ -276,6 +326,7 @@ $("pasteBtn").addEventListener("click", async () => {
   await openText(text);
 });
 for (const id of ["originalBtn", "tryOriginalBtn", "noticeBtn"]) $(id).addEventListener("click", () => switchTo(true));
+$("fontBtn").addEventListener("click", downloadSerif);
 $("readingBtn").addEventListener("click", () => switchTo(false));
 $("pageLabel").addEventListener("click", () => {
   const { numbers } = current;

@@ -1,14 +1,19 @@
 /* A document opened by jhwp. Sizes are in em of the text around it, so the page that
    shows it decides how large everything is. */
-.jhwp { line-height: 1.7; letter-spacing: 0; white-space: pre-wrap; word-break: keep-all; overflow-wrap: anywhere; tab-size: 4; }
+.jhwp { --jhwp-gothic: "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", system-ui, sans-serif; font-family: var(--jhwp-gothic); line-height: 1.6; letter-spacing: 0; white-space: pre-wrap; word-break: keep-all; overflow-wrap: anywhere; tab-size: 4; }
 /* The sheets of the original, each as long as its text needs on this screen. */
 .jhwp { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sheet-gap, 12px); }
-.jhwp-page { min-height: 8em; padding: var(--sheet-padding, 20px); background: #fff; box-shadow: 0 0 0 1px #e4e7eb; }
+/* Serif text of a document. Phones have no such Hangul, so the page that shows it can
+   name a font it provides; until then such text looks like the rest. */
+.jhwp-serif, .jhwp.jhwp-serif { font-family: var(--jhwp-myeongjo, AppleMyungjo, "Noto Serif KR"), var(--jhwp-gothic); }
+.jhwp-sans { font-family: var(--jhwp-gothic); }
+/* Rows of spaces, used to line text up on paper, may hang over the edge; they are cut off. */
+.jhwp-page { overflow-x: clip; container-type: inline-size; min-height: 8em; padding: var(--sheet-padding, 20px); background: #fff; box-shadow: 0 0 0 1px #e4e7eb; }
 .jhwp-page-number { clear: both; margin: 1.6em 0 0; color: #6a7480; font-size: 13px; line-height: 1.4; text-align: center; font-variant-numeric: tabular-nums; }
-.jhwp-p { margin: 0 0 .35em; font-size: inherit; font-weight: inherit; line-height: inherit; }
-.jhwp .jhwp-gap { margin-top: 1em; }
+.jhwp-p { margin: 0; font-size: inherit; font-weight: inherit; line-height: inherit; }
 .jhwp-center { text-align: center; }
 .jhwp-right { text-align: right; }
+.jhwp-justify { text-align: justify; word-break: normal; }
 .jhwp a { color: #2b5bd7; text-underline-offset: 3px; }
 .jhwp sup, .jhwp sub { font-size: .72em; line-height: 0; }
 .jhwp-ruby { margin: 0 .1em; font-size: .7em; }
@@ -30,19 +35,31 @@
 .jhwp-end { flex: none; max-width: 50%; }
 
 /* A framed part keeps its frame; only a table wider than the screen scrolls. */
-.jhwp-box { margin: .6em 0; }
-.jhwp-line { padding: .6em .8em; border: 1px solid #b9c2ce; }
-.jhwp-filled { padding: .6em .8em; }
-.jhwp-box > :last-child, .jhwp td > :last-child, .jhwp th > :last-child { margin-bottom: 0; }
-.jhwp-scroll { max-width: 100%; margin: .6em 0; overflow-x: auto; font-size: 15px; line-height: 1.5; }
-.jhwp-scroll[tabindex] { container-type: inline-size; }
+.jhwp-box { margin: .3em 0; }
+.jhwp-line, .jhwp-filled { padding: .3em .5em; }
+.jhwp-tall { display: grid; align-items: center; grid-template-columns: minmax(0, 1fr); }
+.jhwp-wide { position: relative; max-width: 100%; margin: .3em 0; }
+.jhwp-scroll { container-type: inline-size; overflow-x: auto; }
+.jhwp-title { container-type: normal; margin: .3em 0; }
+/* More to the side: the edge fades until the end is reached. */
+.jhwp-wide::after { content: "›"; position: absolute; inset: 0 0 0 auto; display: grid; place-items: center end; width: 2em; padding-right: .15em; background: linear-gradient(to right, transparent, rgba(255, 255, 255, .92)); color: #586574; font-size: 20px; opacity: 0; pointer-events: none; transition: opacity .15s; }
+.jhwp-more::after { opacity: 1; }
 .jhwp-across { position: sticky; left: .4em; width: min(100%, calc(100cqi - .8em)); }
-.jhwp-across > :last-child { margin-bottom: 0; }
 .jhwp-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
-.jhwp-table td, .jhwp-table th { padding: .3em .4em; font-weight: inherit; text-align: left; vertical-align: top; }
-.jhwp-table tr { height: 1.2em; }
+.jhwp-table td, .jhwp-table th { padding: .15em .35em; font-weight: inherit; text-align: left; vertical-align: top; }
+.jhwp-table .jhwp-blank { padding: 0; }
 
-.jhwp-figure { margin: .6em 0; }
+/* Memos stand under the sheet they belong to. */
+.jhwp-memo-mark, .jhwp-memo-number { padding: .1em .35em; border: 0; border-radius: 4px; background: #fff0b8; color: #6b4e00; font: inherit; font-size: 12px; line-height: 1.4; white-space: nowrap; }
+.jhwp-memo-mark { position: relative; margin: 0 .15em; vertical-align: .3em; text-indent: 0; }
+.jhwp-memo-mark::after, .jhwp-memo-number::after { content: ""; position: absolute; inset: -12px -6px; } /* room for a finger */
+.jhwp-memos { clear: both; margin-top: 2em; padding-top: .8em; border-top: 1px solid #c9d1dc; font-size: 15px; }
+.jhwp-memo { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .6em; align-items: start; }
+.jhwp-memo + .jhwp-memo { margin-top: .8em; }
+.jhwp-memo-number { position: relative; margin-top: .15em; }
+.jhwp-memo-by { margin: .2em 0 0; color: #586574; font-size: 13px; }
+
+.jhwp-figure { margin: .3em 0; }
 .jhwp-figure figcaption { color: #586574; font-size: .88em; }
 .jhwp-picture { position: relative; display: inline-block; max-width: 100%; overflow: hidden; text-indent: 0; vertical-align: middle; }
 .jhwp-p:has(> .jhwp-picture:first-child) { text-indent: 0 !important; } /* or it leaves the sheet */

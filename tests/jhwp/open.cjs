@@ -1,24 +1,8 @@
 // Opens a small made-up HWPX with one of everything jhwp promises to show, and some
 // things a document must not be able to do, in the real viewer.
-const zlib = require("zlib");
 const { chromium, webkit, devices } = require("playwright");
 const { serve } = require("../server.cjs");
-
-function zip(files) {
-  const parts = [], list = [];
-  let at = 0;
-  for (const [name, content] of Object.entries(files)) {
-    const data = Buffer.from(content), packed = zlib.deflateRawSync(data), title = Buffer.from(name);
-    const head = Buffer.alloc(30), entry = Buffer.alloc(46);
-    head.writeUInt32LE(0x04034b50); head.writeUInt16LE(8, 8); head.writeUInt32LE(packed.length, 18); head.writeUInt32LE(data.length, 22); head.writeUInt16LE(title.length, 26);
-    entry.writeUInt32LE(0x02014b50); entry.writeUInt16LE(8, 10); entry.writeUInt32LE(packed.length, 20); entry.writeUInt32LE(data.length, 24); entry.writeUInt16LE(title.length, 28); entry.writeUInt32LE(at, 42);
-    parts.push(head, title, packed); list.push(entry, title);
-    at += 30 + title.length + packed.length;
-  }
-  const directory = Buffer.concat(list), end = Buffer.alloc(22);
-  end.writeUInt32LE(0x06054b50); end.writeUInt16LE(list.length / 2, 8); end.writeUInt16LE(list.length / 2, 10); end.writeUInt32LE(directory.length, 12); end.writeUInt32LE(at, 16);
-  return Buffer.concat([...parts, directory, end]);
-}
+const { zip } = require("./zip.cjs");
 
 const NS = ["p:paragraph", "h:head", "s:section", "c:core"].map(n => `xmlns:h${n[0]}="http://www.hancom.co.kr/hwpml/2011/${n.slice(2)}"`).join(" ");
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
@@ -28,7 +12,8 @@ const header = `<hh:head ${NS}><hh:refList>
 <hh:charProperties>
 <hh:charPr id="0" height="1000" textColor="#000000" shadeColor="none"><hh:strikeout shape="3D"/></hh:charPr>
 <hh:charPr id="1" height="1600" textColor="#FF0000" shadeColor="none"><hh:bold/><hh:italic/><hh:underline type="BOTTOM" shape="SOLID"/><hh:strikeout shape="SOLID"/></hh:charPr>
-<hh:charPr id="2" height="1000" textColor="#000000" shadeColor="none"><hh:supscript/></hh:charPr></hh:charProperties>
+<hh:charPr id="2" height="1000" textColor="#000000" shadeColor="none"><hh:supscript/></hh:charPr>
+<hh:charPr id="3" height="1000" textColor="#000000" shadeColor="none"><hh:italic/></hh:charPr></hh:charProperties>
 <hh:numberings><hh:numbering id="1"><hh:paraHead start="1" level="1" numFormat="DIGIT">^1.</hh:paraHead><hh:paraHead start="1" level="2" numFormat="HANGUL_SYLLABLE">^2)</hh:paraHead></hh:numbering></hh:numberings>
 <hh:bullets><hh:bullet id="1" char="&#xF06C;"/></hh:bullets>
 <hh:paraProperties><hh:paraPr id="0"><hh:align horizontal="JUSTIFY"/></hh:paraPr><hh:paraPr id="1"><hh:heading type="NUMBER" idRef="1" level="0"/></hh:paraPr><hh:paraPr id="2"><hh:heading type="NUMBER" idRef="1" level="1"/></hh:paraPr><hh:paraPr id="3"><hh:heading type="BULLET" idRef="1" level="0"/></hh:paraPr><hh:paraPr id="4"><hh:align horizontal="CENTER"/><hh:heading type="OUTLINE" idRef="0" level="0"/></hh:paraPr></hh:paraProperties>
@@ -43,7 +28,7 @@ const body = [
   p("개요 제목", 4),
   p(table(1, 1, cell(0, 0, p("제목 상자")))),
   p("첫째", 1), p("하나", 2), p("둘", 2), p("둘째", 1), p("다시", 2), p("점", 3),
-  p(run("<hp:t>보통 </hp:t>") + run("<hp:t>강조</hp:t>", 1) + run("<hp:t>위</hp:t>", 2)),
+  p(run("<hp:t>보통 </hp:t>") + run("<hp:t>강조</hp:t>", 1) + run("<hp:t>위</hp:t>", 2) + run("<hp:t>Latin</hp:t>", 3)),
   p("<hp:t>남김<hp:deleteBegin Id=\"1\"/>지운글<hp:deleteEnd Id=\"1\"/> 추가<hp:insertBegin Id=\"2\"/>한글<hp:insertEnd Id=\"2\"/></hp:t>"),
   p(`<hp:compose circleType="SHAPE_RECTANGLE" composeText="7"/><hp:t>번 &#xF02B3; 끝</hp:t>`),
   p(table(3, 3, cell(0, 0, p("병합"), { rows: 2 }) + cell(0, 1, p("넓은 칸"), { cols: 2, fill: 3 }), cell(1, 1, p(table(2, 2, cell(0, 0, p("안쪽1")) + cell(0, 1, p("안쪽2")), cell(1, 0, p("안쪽3")) + cell(1, 1, p("안쪽4"))))) + cell(1, 2, p("나")), cell(2, 0, p("다")) + cell(2, 1, p("라")) + cell(2, 2, p("마")))),
@@ -109,7 +94,7 @@ for (let i = 0; i < 40; i++) deep = p(table(1, 1, cell(0, 0, deep)));
         heading: root.querySelector("h2")?.textContent,
         box: line("제목 상자").parentElement.className,
         markers: all(".jhwp-marker").map(x => x.textContent.trim()).join(" "),
-        strong: look(strong).fontWeight >= 700 && look(strong).fontStyle === "italic" && /underline/.test(look(strong).textDecorationLine) && /line-through/.test(look(strong).textDecorationLine) && look(strong).color === "rgb(255, 0, 0)",
+        strong: look(strong).fontWeight >= 700 && look(strong).fontStyle === "normal" && look([...line("보통").children].find(x => x.textContent === "Latin")).fontStyle === "italic" && /underline/.test(look(strong).textDecorationLine) && /line-through/.test(look(strong).textDecorationLine) && look(strong).color === "rgb(255, 0, 0)",
         plain: look(line("첫째")).textDecorationLine === "none" && !line("첫째").querySelector("[style*=line-through]"),
         sup: line("보통").querySelector("sup")?.textContent,
         frames: all(".jhwp-frame.jhwp-box").map(x => x.textContent).join(),
@@ -126,7 +111,7 @@ for (let i = 0; i < 40; i++) deep = p(table(1, 1, cell(0, 0, deep)));
     });
     assert(is.heading === "개요 제목" && is.text.endsWith("둘째 구역"), "outline paragraphs are headings; sections follow in order");
     assert(is.markers === "1. 가) 나) 2. 가) ●", `numbers count by level and start over, bullets use ordinary characters (${is.markers})`);
-    assert(is.strong && is.plain && is.sup === "위", "bold, italic, underline, strike, colour and superscript; \"3D\" is no strike");
+    assert(is.strong && is.plain && is.sup === "위", "bold, underline, strike, colour and superscript; \"3D\" is no strike; only Latin text is slanted");
     assert(!is.text.includes("지운글") && is.text.includes("남김 추가한글"), "text removed with change tracking is hidden, added text stays");
     assert(is.frames === "7,3", "characters in a frame, typed over or from Hangul's own font");
     assert(is.box.includes("jhwp-box") && is.merged, "a one-cell table is a box; merged cells and a table in a table");

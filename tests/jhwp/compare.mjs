@@ -8,7 +8,7 @@ const normal = s => s.normalize("NFC").replace(/[\s\u00a0\u200b\u3000\ufeff\ufff
 
 export function outline(doc) {
   let start = 0; // the line of the last paragraph that stands in the body itself
-  const out = { lines: { body: [], note: [], margin: [] }, tables: 0, images: 0, textboxes: 0, placeholders: {} };
+  const out = { lines: { body: [], note: [], memo: [], margin: [] }, tables: 0, images: 0, textboxes: 0, placeholders: {} };
   walk(doc, (node, place) => {
     if (node.type === "paragraph") {
       const line = normal(node.inlines.map(i => (i.type === "text" ? i.text : "")).join(""));

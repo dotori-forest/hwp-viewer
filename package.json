@@ -1,14 +1,14 @@
 {
   "name": "hwp-viewer",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "type": "module",
   "license": "MIT",
   "description": "한글 문서 보기: 아이폰에서 HWP·HWPX를 앱 설치 없이 여는 웹 뷰어",
   "scripts": {
-    "test": "bash scripts/build-site.sh && node tests/payload.cjs && node tests/jhwp/model.mjs && node tests/jhwp/open.cjs && node tests/reading.cjs && node tests/viewer.cjs && node tests/viewer.cjs --webkit && node tests/offline.cjs",
+    "test": "bash scripts/build-site.sh && node tests/payload.cjs && node tests/jhwp/model.mjs && node tests/jhwp/open.cjs && node tests/jhwp/look.cjs && node tests/reading.cjs && node tests/viewer.cjs && node tests/viewer.cjs --webkit && node tests/offline.cjs",
     "test:payload": "node tests/payload.cjs",
-    "test:jhwp": "node tests/jhwp/model.mjs && node tests/jhwp/open.cjs",
+    "test:jhwp": "node tests/jhwp/model.mjs && node tests/jhwp/open.cjs && node tests/jhwp/look.cjs",
     "test:reading": "node tests/reading.cjs",
     "test:viewer": "node tests/viewer.cjs",
     "test:webkit": "node tests/viewer.cjs --webkit",
