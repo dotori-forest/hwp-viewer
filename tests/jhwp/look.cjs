@@ -41,7 +41,8 @@ const { form } = require("./form.cjs");
       const title = line("구매 요청서"), box = title.closest(".jhwp-box"), budget = line("(예산)");
       const scroller = all(".jhwp-scroll")[0], rows = [...scroller.querySelectorAll("tr")];
       return {
-        box: ["borderTopWidth", "borderBottomWidth", "borderLeftWidth"].map(k => parseFloat(look(box)[k])), color: look(box).borderTopColor,
+        box: ["borderTopWidth", "borderBottomWidth", "borderLeftWidth"].map(k => parseFloat(look(box)[k])), color: look(box).borderTopColor, thick: parseFloat(look(box).borderTopWidth) / parseFloat(look(box).fontSize), thin: parseFloat(look(all(".jhwp-table td")[7]).borderTopWidth),
+        ink: [look(budget).color, look(all(".jhwp-table td")[7]).color],
         title: lines(title), ratio: parseFloat(look(title.querySelector("span, b")).fontSize) / parseFloat(look(budget).fontSize), bold: look(title.querySelector("b") ?? title).fontWeight,
         serif: !!budget.closest(".jhwp-serif"), sans: !!title.querySelector(".jhwp-sans"),
         slanted: [...budget.querySelectorAll("*")].filter(x => look(x).fontStyle === "italic").length,
@@ -53,6 +54,8 @@ const { form } = require("./form.cjs");
       };
     });
     assert(is.box[0] >= 1 && is.box[1] >= 1 && is.box[2] === 0 && is.color === "rgb(31, 56, 100)", `the title stands between the two lines of the document (${is.box})`);
+    assert(Math.abs(is.thick - .186) < .03 && is.thin >= 1 && is.box[0] > is.thin * 2, `lines are as thick next to the letters as on paper, .186, and the thin ones thinner (${is.thick.toFixed(3)}, ${is.box[0]}px and ${is.thin}px)`);
+    assert(is.ink.every(c => c === "rgb(0, 0, 0)"), `the letters are black (${is.ink})`);
     assert(is.title === 1 && is.ratio > 1.05 && is.ratio < 1.6 && +is.bold >= 700, `the title is bold, larger and on one line (${is.title}, ${is.ratio.toFixed(2)})`);
     assert(is.serif && is.sans, "serif and gothic text are told apart");
     assert(!is.slanted, "brackets in Hangul text are not slanted alone");

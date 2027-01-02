@@ -144,6 +144,18 @@ for (let i = 0; i < 40; i++) deep = p(table(1, 1, cell(0, 0, deep)));
 
     assert(!requests.length, `reading asks the network for nothing ${requests.join(" ")}`);
 
+    // Spaces at the start: of the first line only, or before a bullet of all its text.
+    const long = "화면 폭보다 긴 글이라 둘째 줄이 생긴다 ".repeat(3);
+    await pick("빈칸.hwpx", pack([p(`    ${long}`) + p(`  ○ ${long}`) + p(`<hp:pic><hp:sz width="2000" height="2000"/><hp:pos treatAsChar="0" horzRelTo="COLUMN" horzAlign="RIGHT" horzOffset="0"/><hc:img binaryItemIDRef="image1"/></hp:pic>`)]));
+    const starts = await page.evaluate(() => {
+      const sheet = document.querySelector(".jhwp-page"), look = getComputedStyle(sheet), size = parseFloat(look.fontSize), from = sheet.getBoundingClientRect().left + parseFloat(look.paddingLeft);
+      const em = [...sheet.querySelectorAll(".jhwp-p")].slice(0, 2).map(p => { const r = document.createRange(), walk = document.createTreeWalker(p, NodeFilter.SHOW_TEXT), left = []; let last = -99; while (walk.nextNode()) for (let i = 0; i < walk.currentNode.length; i++) { if (!walk.currentNode.data[i].trim()) continue; r.setStart(walk.currentNode, i); r.setEnd(walk.currentNode, i + 1); const b = r.getBoundingClientRect(); if (b.top - last > size) { left.push(Math.round((b.left - from) / size * 10) / 10); last = b.top; } } return left.slice(0, 2); });
+      const picture = sheet.querySelector(".jhwp-picture").getBoundingClientRect();
+      return { em, picture: [picture.width / size, sheet.getBoundingClientRect().right - parseFloat(look.paddingRight) - picture.right] };
+    });
+    assert(Math.abs(starts.em[0][0] - 2) < .2 && starts.em[0][1] < .2 && Math.abs(starts.em[1][0] - 1) < .3 && starts.em[1][1] > 2, `typed spaces move the first line, or all of what a bullet begins (${JSON.stringify(starts.em)} em)`);
+    assert(Math.abs(starts.picture[0] - 2) < .1 && Math.abs(starts.picture[1]) < 2, `a picture keeps its size next to the letters and its side (${starts.picture})`);
+
     await page.tap("#closeDocBtn");
     await pick("깊음.hwpx", pack([deep]));
     assert(await page.isVisible("#empty") && (await page.textContent("#message")).includes("문제가 생겼습니다"), "a document neither can open leads back to the start screen with a message");

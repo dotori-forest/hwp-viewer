@@ -19,7 +19,7 @@
 //   { type: "number", text }                  generated in the line, such as a caption's
 //   { type: "control", kind: "check" | "radio" | "button" | "select" | "edit", text, checked? }
 //   { type: "table", rows, cols, cells: Cell[], height?, inLine, place?: "center" | "right", caption?: Caption }
-//   { type: "image", ref, width, height, inLine, crop?, rotate?, alt?, href?, caption?: Caption }
+//   { type: "image", ref, width, height, inLine, place?, crop?, rotate?, alt?, href?, caption?: Caption }
 //     crop is { left, top, width, height } in parts of the picture
 //   { type: "textbox", blocks: Paragraph[], fill?, borders?, width?, inLine, place?, caption?: Caption }
 //     inLine objects stand in the line like a letter; text flows past the others

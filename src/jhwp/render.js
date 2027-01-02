@@ -9,6 +9,7 @@ const NOTES = { footnote: "각주", endnote: "미주" };
 const PHONE = 29; // what fits across a phone then, in em
 const LEAST = 1.3; // em an empty row keeps, so that it still looks like one
 const ROOM = .15; // em above and below the text of a cell; also in jhwp.css
+const SPACE = .5; // em a typed space has on paper
 const LINE = 1.6; // line height where the document says nothing; also in jhwp.css
 
 const make = (tag, className, ...content) => {
@@ -37,7 +38,7 @@ const widthOf = text => {
 };
 
 // How large letters are drawn, 1 being the usual size. Extremes are drawn in.
-const sizeIn = (style, base, inTable) => clamp(.8, (style?.size ?? base) / base, inTable ? 1.5 : 1.6);
+const sizeIn = (style, base, inTable) => clamp(.8, (style?.size ?? base) / base, inTable ? 1.5 : 2.4);
 
 // { word, line, length }: the widest word and line in em and the amount of text.
 function measure(blocks, base) {
@@ -142,9 +143,7 @@ export function render(doc, { scroller = null } = {}) {
       space += inEm(after);
     }
   }
-  const lineOf = (style, size) => clamp(1.15, style?.lineHeight ? style.lineHeight / size : airy(style?.line ?? LINE), 2.4);
-  // Short lines need less space between them than those of a page.
-  const airy = line => (line > LINE ? LINE + (line - LINE) * .5 : line);
+  const lineOf = (style, size) => clamp(1.15, style?.lineHeight ? style.lineHeight / size : Math.min(style?.line ?? LINE, 2), 2.4);
 
   function paragraph(p, add, look) {
     const length = p.inlines.reduce((n, i) => n + (i.type === "text" ? i.text.trim().length : 0), 0);
@@ -192,7 +191,7 @@ export function render(doc, { scroller = null } = {}) {
       else if (i.type === "note" && i.kind === "memo") start().append(memo(i));
       else if (i.type === "note") start().append(make("sup", "jhwp-missing", `[${NOTES[i.kind]}${i.number ? ` ${i.number}` : ""}]`));
       else if (i.type === "image") {
-        const el = picture(i);
+        const el = picture(i, look);
         if (i.inLine && !i.caption?.length) start().append(el);
         else block(captioned(el, i, look), i);
       } else if (i.type === "table") block(captioned(table(i, look), i, look), i);
@@ -218,9 +217,8 @@ export function render(doc, { scroller = null } = {}) {
     return line < 45 ? line : null;
   }
 
-  // Returns the typed bullet, which gets a width of its own. Indents shrink with the
-  // screen. What starts with a number or a bullet hangs, so the following lines stand
-  // under the text and not under the bullet.
+  // Returns the typed bullet, which gets a width of its own. What starts with a number or
+  // a bullet hangs, so the following lines stand under the text and not under the bullet.
   function indent(p, start, look) {
     const { left = 0, indent: first = 0, align } = p.style ?? {};
     const index = p.inlines.findIndex(i => (i.type !== "text" && i.kind !== "memo") || i.text?.trim());
@@ -240,9 +238,13 @@ export function render(doc, { scroller = null } = {}) {
     if (align && align !== "justify") return null;
     const typed = p.marker || p.continued ? null : lead.trimStart().match(BULLET)?.[0];
     const bullet = p.marker ?? typed;
-    const hang = bullet ? size * widthOf(bullet.trim()) + .35 : clamp(0, -first / look.base, 1.5);
-    const before = clamp(0, left / look.base * .6 + spaces * .3, look.table ? .8 : 2.4);
-    const opening = bullet || p.continued ? 0 : clamp(0, first / look.base, 1);
+    // Spaces typed before a bullet move all of its text, others the first line only. The
+    // document's own hanging is used unless the bullet itself needs more.
+    const gap = spaces * SPACE;
+    const said = clamp(0, -first / look.base - (bullet ? gap : 0), 2);
+    const hang = bullet ? Math.max(said, size * widthOf(bullet.trim()) + (said ? .1 : .35)) : said;
+    const before = clamp(0, left / look.base + (bullet ? gap : 0), look.table ? .8 : 2.4);
+    const opening = bullet || p.continued ? 0 : clamp(0, Math.max(0, first / look.base) + gap, 2.4);
     const own = typed ? { inline: p.inlines[index], text: typed, width: hang } : null;
     if (before + hang < .1 && opening < .1) return own;
     const { style } = start();
@@ -262,7 +264,7 @@ export function render(doc, { scroller = null } = {}) {
     const css = {};
     if (Math.abs(ratio - 1) >= .04) css.fontSize = ratio > 1.1 && look.fit > 14
       ? `clamp(1.1em, ${Math.round(9400 / look.fit * ratio) / 100}cqi, ${em(ratio)})` : em(ratio);
-    if (style.spacing) css.letterSpacing = em(Math.max(-.05, style.spacing)); // tighter ones only kept a line on paper
+    if (style.spacing) css.letterSpacing = em(style.spacing);
     if (color && color !== look.ink) css.color = color;
     if (shade) css.backgroundColor = shade;
     const line = [style.underline && "underline", style.strike && "line-through"].filter(Boolean).join(" ");
@@ -291,16 +293,14 @@ export function render(doc, { scroller = null } = {}) {
     const paper = fill ?? look.paper;
     return { ...look, paper, ink: light(paper) < .22 ? "#ffffff" : undefined };
   }
-  // Lines as the document has them, at the scale of a phone. WebKit draws none at all
-  // between the cells of a table when they are .5px on a screen with three dots per px.
-  const rule = ({ width, color, shape }) => {
-    const px = Math.max(1, Math.round(width * 96 / 72 * .6 * 2) / 2);
-    return `${shape === "double" ? Math.max(3, px) : px}px ${shape ?? "solid"} ${color}`;
-  };
-  function lines(el, borders) {
+  // Lines as thick next to the letters as on paper. WebKit draws none at all between the
+  // cells of a table when they are .5px on a screen with three dots per px.
+  const rule = ({ width, color, shape }, base) =>
+    `max(${shape === "double" ? 3 : 1}px, ${Math.round(width / base * 1000) / 1000}em) ${shape ?? "solid"} ${color}`;
+  function lines(el, borders, base) {
     for (const side of ["Top", "Right", "Bottom", "Left"]) {
       const line = borders?.[side.toLowerCase()];
-      if (line) el.style[`border${side}`] = rule(line);
+      if (line) el.style[`border${side}`] = rule(line, base);
     }
   }
   // Where the colours are all light or all dark, so that the text can be read on each.
@@ -311,14 +311,14 @@ export function render(doc, { scroller = null } = {}) {
     shade(el, gradient);
     if (borders) el.classList.add("jhwp-line");
     if (fill && fill !== look.paper) el.classList.add("jhwp-filled");
-    lines(el, borders);
+    lines(el, borders, look.base);
     paint(el, look, fill);
   }
   const paint = (el, look, fill) => {
     if (!fill || (fill === look.paper)) return;
     el.style.backgroundColor = fill;
     if (light(fill) < .22) el.style.color = "#ffffff";
-    else if (look.ink) el.style.color = "#1d2838";
+    else if (look.ink) el.style.color = "#000000";
   };
 
   // A box or table keeps its share of the width and its side of the page, unless what it
@@ -385,7 +385,7 @@ export function render(doc, { scroller = null } = {}) {
       else heights[cell.row] = Math.max(heights[cell.row], cell.height);
       if (cell.colSpan > 1) td.colSpan = cell.colSpan;
       if (cell.vertical) td.style.verticalAlign = cell.vertical;
-      lines(td, cell.borders);
+      lines(td, cell.borders, inner.base);
       paint(td, look, cell.fill);
       shade(td, cell.gradient);
       const across = wide && widths.slice(cell.col, cell.col + cell.colSpan).reduce((a, b) => a + b, 0) > PHONE * .8;
@@ -494,14 +494,15 @@ export function render(doc, { scroller = null } = {}) {
   }
 
   // ---------- pictures ----------
-  function picture(i) {
+  // As large next to the letters as on paper, and on its side of the page.
+  function picture(i, look) {
     const el = make("span", "jhwp-picture");
     const img = make("img");
     img.alt = i.alt ?? "그림";
     const { width, height, crop } = i;
     if (width > 0 && height > 0) {
       el.classList.add("jhwp-sized");
-      el.style.width = `${Math.round(width * 96 / 72)}px`;
+      el.style.width = em(width / look.base);
       el.style.aspectRatio = `${width} / ${height}`;
     }
     if (crop) {
@@ -510,6 +511,7 @@ export function render(doc, { scroller = null } = {}) {
         left: `${-100 * crop.left / crop.width}%`, top: `${-100 * crop.top / crop.height}%`,
       });
     }
+    if (i.place) el.classList.add(`jhwp-at-${i.place}`);
     if (i.rotate) img.style.transform = `rotate(${i.rotate}deg)`;
     pictures.add(img, i.ref, () => { el.classList.remove("jhwp-sized"); el.removeAttribute("style"); el.replaceChildren(mark("picture")); });
     if (i.href) {

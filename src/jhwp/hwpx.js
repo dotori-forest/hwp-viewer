@@ -480,13 +480,25 @@ function readSection(root, shapes, budget) {
     return at && !inLine(el) ? { place: at } : {};
   }
 
+  // The side nearest to a picture placed by its distance from the left, as most are.
+  function sideOf(el, width) {
+    const pos = child(el, "pos");
+    const across = facts.width / 100;
+    const from = points(pos, "horzOffset") - (pos?.getAttribute("horzRelTo") === "PAPER" ? facts.left / 100 : 0);
+    if (depth > 0 || !(across > width)) return null;
+    const share = from / (across - width); // 0 at the left, 1 at the right
+    return share > .75 ? "right" : share > .25 ? "center" : null;
+  }
+
   function picture(el) {
     const size = ["sz", "curSz", "orgSz"].map(name => child(el, name)).find(s => number(s, "width") > 0 && number(s, "height") > 0);
     const [clip, full] = [child(el, "imgClip"), child(el, "imgDim")];
     const out = {
       type: "image", ref: child(el, "img")?.getAttribute("binaryItemIDRef") ?? "", width: points(size, "width"), height: points(size, "height"),
-      inLine: inLine(el),
+      inLine: inLine(el), ...placeOf(el),
     };
+    const at = out.inLine || out.place ? null : sideOf(el, out.width);
+    if (at) out.place = at;
     const [w, h] = [number(full, "dimwidth"), number(full, "dimheight")];
     const [left, right, top, bottom] = ["left", "right", "top", "bottom"].map(name => number(clip, name));
     if (w > 0 && h > 0 && right > left && bottom > top && (left > w * .01 || top > h * .01 || right < w * .99 || bottom < h * .99)) {
@@ -538,7 +550,7 @@ function pageOf(root) {
   const across = page?.getAttribute("landscape") === "NARROWLY";
   const height = number(page, across ? "width" : "height") - ["top", "bottom", "header", "footer"].reduce((sum, name) => sum + number(margin, name), 0);
   const width = number(page, across ? "height" : "width") - ["left", "right", "gutter"].reduce((sum, name) => sum + number(margin, name), 0);
-  return { width, paper: [number(page, "width"), number(page, "height")], height: height > 0 ? height : 1e9, number: number(root.getElementsByTagNameNS("*", "startNum")[0], "page") };
+  return { width, left: number(margin, "left") + number(margin, "gutter"), paper: [number(page, "width"), number(page, "height")], height: height > 0 ? height : 1e9, number: number(root.getElementsByTagNameNS("*", "startNum")[0], "page") };
 }
 
 function isBackdrop(el, { paper: [width, height] }) {
