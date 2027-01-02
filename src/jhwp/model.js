@@ -29,7 +29,7 @@
 //     plain marks a line or an empty rectangle, which carries nothing to read
 // TextStyle { size?, bold?, italic?, underline?, strike?, color?, background?, script?: "sup" | "sub", ruby?,
 //   serif?, spacing?: between letters, in parts of their size }
-// Cell      { row, col, rowSpan, colSpan, header?, width, height, fill?, gradient?, vertical?, borders?, blocks: Paragraph[] }
+// Cell      { row, col, rowSpan, colSpan, header?, width, height, above?, below?: margins, fill?, gradient?, vertical?, borders?, blocks: Paragraph[] }
 //   gradient is { angle, colors } from the top down, fill then being their average
 //   borders is { top, right, bottom, left }, each { width, color, shape?: "dashed" | "dotted" | "double" } or null
 // Caption   Paragraph[], beside captionFirst: true when it stands above

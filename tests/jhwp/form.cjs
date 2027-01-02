@@ -18,7 +18,7 @@ ${list("fontfaces", LANGS.map(l => `<hh:fontface lang="${l.toUpperCase()}" fontC
 ${list("borderFills", [border(1, []), border(2, [null, null, thick, thick]), border(3, [thin, thin, thin, thin]), border(4, [thin, thin, [0.4, "#000000"], [0.5, "#000000", "DOUBLE_SLIM"]], "#DEEAF6")])}
 ${list("charProperties", [char(0, { size: 11 }), char(1, { size: 18, font: 1, bold: true }), char(2, { size: 11, font: 2 }), char(3, { size: 10 }), char(4, { size: 10, font: 1, bold: true }), char(5, { size: 11, italic: true }), char(6, { size: 11, color: "#0000FF" })])}
 ${list("tabProperties", [`<hh:tabPr id="0" autoTabLeft="0" autoTabRight="0"/>`])}
-${list("paraProperties", [para(0, {}), para(1, { align: "CENTER", line: 130 }), para(2, { left: 10, indent: -10, next: 3, line: 150 }), para(3, { align: "CENTER", line: 130 }), para(4, { align: "RIGHT" }), para(5, { prev: 10, next: 4 })])}
+${list("paraProperties", [para(0, {}), para(1, { align: "CENTER", line: 130 }), para(2, { left: 10, indent: -10, next: 3, line: 150 }), para(3, { align: "CENTER" }), para(4, { align: "RIGHT" }), para(5, { prev: 10, next: 4 })])}
 ${list("styles", [`<hh:style id="0" type="PARA" name="바탕글" engName="Normal" paraPrIDRef="0" charPrIDRef="0" nextStyleIDRef="0" langID="1042" lockForm="0"/>`])}
 </hh:refList></hh:head>`;
 
@@ -26,7 +26,7 @@ const t = text => `<hp:t>${text}</hp:t>`;
 const run = (inner, style = 0) => `<hp:run charPrIDRef="${style}">${inner}</hp:run>`;
 let id = 0;
 const p = (runs, shape = 0) => `<hp:p id="${id++}" paraPrIDRef="${shape}" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0">${runs}</hp:p>`;
-const cell = (row, col, width, height, inner, fill, span = 1) => `<hp:tc name="" header="0" hasMargin="0" protect="0" editable="0" dirty="0" borderFillIDRef="${fill}"><hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="CENTER" linkListIDRef="0" linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0">${inner}</hp:subList><hp:cellAddr colAddr="${col}" rowAddr="${row}"/><hp:cellSpan colSpan="${span}" rowSpan="1"/><hp:cellSz width="${width}" height="${height}"/><hp:cellMargin left="510" right="510" top="141" bottom="141"/></hp:tc>`;
+const cell = (row, col, width, height, inner, fill, span = 1) => `<hp:tc name="" header="0" hasMargin="0" protect="0" editable="0" dirty="0" borderFillIDRef="${fill}"><hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="CENTER" linkListIDRef="0" linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0">${inner}</hp:subList><hp:cellAddr colAddr="${col}" rowAddr="${row}"/><hp:cellSpan colSpan="${span}" rowSpan="1"/><hp:cellSz width="${width}" height="${height}"/><hp:cellMargin left="510" right="510" top="900" bottom="900"/></hp:tc>`;
 const table = (cols, rows, height) => `<hp:tbl id="${1000 + id++}" zOrder="0" numberingType="TABLE" textWrap="TOP_AND_BOTTOM" textFlow="BOTH_SIDES" lock="0" dropcapstyle="None" pageBreak="CELL" repeatHeader="1" rowCnt="${rows.length}" colCnt="${cols}" cellSpacing="0" borderFillIDRef="3" noAdjust="0"><hp:sz width="48180" widthRelTo="ABSOLUTE" height="${height}" heightRelTo="ABSOLUTE" protect="0"/><hp:pos treatAsChar="1" affectLSpacing="0" flowWithText="1" allowOverlap="0" holdAnchorAndSO="0" vertRelTo="PARA" horzRelTo="COLUMN" vertAlign="TOP" horzAlign="LEFT" vertOffset="0" horzOffset="0"/><hp:outMargin left="0" right="0" top="0" bottom="0"/><hp:inMargin left="510" right="510" top="141" bottom="141"/>${rows.map(r => `<hp:tr>${r}</hp:tr>`).join("")}</hp:tbl>`;
 const widths = [3600, 9000, 9000, 7000, 7000, 12580];
 const heads = ["순번", "품명", "규격", "수량", "단가", "비고"];
@@ -42,7 +42,7 @@ const body = empty => [
   p(run(memo("○ (목적) ", "목적을 한 줄로 줄일 수 있는지 확인해 주세요.", "검토자", "2027-01-03T09:10:00Z")) + run(t("시험실에서 함께 쓰는 비품이 낡아 새로 구매하려는 것으로, 이 문장은 화면 폭에 맞춰 여러 줄로 흐르는지 보려고 길게 썼습니다.")), 2),
   p(run(t("○ ")) + run(t("(예산)"), 5) + run(t(" 총 1,250천원 이내에서 집행하며 ")) + run(t("세부 내역은 아래 표와 같습니다."), 6), 2),
   p(run(t("2. 구매 내역"), 2), 5),
-  p(run(table(6, [row(0, heads, 2400, 4, 4), row(1, ["1", "책상", "1,200×600", "2", "150,000", "높낮이 조절"], 2400, 3, 3), row(2, ["2", "의자", "일반형", "4", "80,000", ""], 2400, 3, 3), ...Array.from({ length: empty }, (_, r) => row(r + 3, ["", "", "", "", "", ""], 1700, 3, 3))], 7200 + 1700 * empty))),
+  p(run(table(6, [row(0, heads, 2400, 4, 4), row(1, ["1", "책상", "1,200×600", "2", "150,000", "높낮이 조절"], 2400, 3, 3), row(2, ["2", "의자", "일반형", "4", "80,000", "팔걸이<hp:lineBreak/>없음"], 2400, 3, 3), ...Array.from({ length: empty }, (_, r) => row(r + 3, ["", "", "", "", "", ""], 1700, 3, 3))], 7200 + 1700 * empty))),
   p(""),
   p(run(t("붙임  견적서 1부.  끝."))),
 ].join("");

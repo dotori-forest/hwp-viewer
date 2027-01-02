@@ -52,6 +52,8 @@ export function createCounter(levels) {
   return level => {
     const own = levels[level];
     if (!own) return "";
+    // A level that was skipped counts as used: after "1)" alone the level above goes on with "나."
+    for (let i = 0; i < level; i++) counts[i] ??= levels[i]?.start ?? 1;
     counts[level] = counts[level] === undefined ? own.start : counts[level] + 1;
     counts.length = level + 1; // deeper levels start over
     const show = i => formatNumber(counts[i] ?? levels[i]?.start ?? 1, levels[i]?.format);

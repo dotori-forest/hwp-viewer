@@ -41,6 +41,9 @@ const { form } = require("./form.cjs");
         serif: !!budget.closest(".jhwp-serif"), sans: !!title.querySelector(".jhwp-sans"),
         slanted: [...budget.querySelectorAll("*")].filter(x => look(x).fontStyle === "italic").length,
         table: [scroller.scrollWidth - scroller.clientWidth, look(scroller.firstChild).fontSize, rows.at(-1).offsetHeight / rows[1].offsetHeight, look(rows[0].cells[0]).backgroundColor],
+        // In letters: a row of one line, one of two lines, and the step from line to line.
+        cells: [1, 2].map(r => rows[r].offsetHeight / parseFloat(look(scroller.firstChild).fontSize)),
+        step: (() => { const r = document.createRange(); r.selectNodeContents(rows[2].cells[5]); const tops = [...r.getClientRects()].map(x => x.top + x.height / 2); return (Math.max(...tops) - Math.min(...tops)) / parseFloat(look(scroller.firstChild).fontSize); })(),
         fits: document.getElementById("viewer").scrollWidth <= innerWidth,
       };
     });
@@ -49,6 +52,8 @@ const { form } = require("./form.cjs");
     assert(is.serif && is.sans, "serif and gothic text are told apart");
     assert(!is.slanted, "brackets in Hangul text are not slanted alone");
     assert(is.table[0] <= 0 && parseFloat(is.table[1]) >= 12 && is.table[2] > .6 && is.table[3] !== "rgba(0, 0, 0, 0)" && is.fits, `six columns fit, empty rows keep their height (${is.table})`);
+
+    assert(is.cells[0] < 1.75 && is.cells[1] > 2.9 && is.cells[1] < 3.3 && is.step > 1.5, `a cell has no extra space above its first and below its last line, and keeps it between them (${is.cells.map(x => x.toFixed(2))} letters, ${is.step.toFixed(2)} a line)`);
 
     // Counted in the picture of the screen: WebKit says a line has a width and may draw none.
     const grid = await page.evaluateHandle(() => document.querySelector(".jhwp-table"));

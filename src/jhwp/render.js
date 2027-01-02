@@ -8,6 +8,7 @@ const NOTES = { footnote: "각주", endnote: "미주" };
 // Letters in a table are 15px, or smaller down to 12px when that makes it fit a phone.
 const PHONE = 29; // what fits across a phone then, in em
 const LEAST = 1.3; // em an empty row keeps, so that it still looks like one
+const ROOM = .15; // em above and below the text of a cell; also in jhwp.css
 const LINE = 1.6; // line height where the document says nothing; also in jhwp.css
 
 const make = (tag, className, ...content) => {
@@ -155,7 +156,10 @@ export function render(doc, { scroller = null } = {}) {
       line = make(heading ? `h${Math.min(6, p.style.outline + 2)}` : "p", "jhwp-p");
       if (p.style?.align) line.classList.add(`jhwp-${p.style.align}`);
       const height = lineOf(p.style, p.inlines.find(i => i.style?.size)?.style.size ?? look.base);
-      if (Math.abs(height - LINE) > .02) line.style.lineHeight = Math.round(height * 100) / 100;
+      if (Math.abs(height - LINE) > .02) {
+        line.style.lineHeight = Math.round(height * 100) / 100;
+        line.style.setProperty("--jhwp-line", line.style.lineHeight);
+      }
       return line;
     };
     const finish = () => {
@@ -340,7 +344,7 @@ export function render(doc, { scroller = null } = {}) {
     dress(el, { fill, gradient, borders }, look);
     if (height > look.base * 2) { el.classList.add("jhwp-tall"); el.style.minHeight = tall(height, look.base, look, 12); }
     place(el, size, measure(list, look.base).line * 1.06 + 1.6, look);
-    const content = height > look.base * 2 ? el.appendChild(make("div")) : el;
+    const content = el.appendChild(make("div", "jhwp-cell"));
     blocks(list, content, { ...inside(look, fill), width: size.width });
     return el;
   }
@@ -384,10 +388,14 @@ export function render(doc, { scroller = null } = {}) {
       lines(td, cell.borders);
       paint(td, look, cell.fill);
       shade(td, cell.gradient);
-      if (allBlank(cell.blocks)) td.className = "jhwp-blank";
-      // In a table that scrolls, a line across all of it is read without scrolling.
       const across = wide && widths.slice(cell.col, cell.col + cell.colSpan).reduce((a, b) => a + b, 0) > PHONE * .8;
-      blocks(cell.blocks, across ? td.appendChild(make("div", "jhwp-across")) : td, { ...inside(inner, cell.fill), width: cell.width });
+      td.className = allBlank(cell.blocks) ? "jhwp-blank" : across ? "" : "jhwp-cell";
+      if (td.className !== "jhwp-blank" && !title) for (const [side, room] of [["paddingTop", cell.above], ["paddingBottom", cell.below]]) {
+        const own = clamp(.1, room / inner.base, .5);
+        if (room !== undefined && Math.abs(own - ROOM) > .03) td.style[side] = em(own);
+      }
+      // In a table that scrolls, a line across all of it is read without scrolling.
+      blocks(cell.blocks, across ? td.appendChild(make("div", "jhwp-cell jhwp-across")) : td, { ...inside(inner, cell.fill), width: cell.width });
       trs[cell.row].append(td);
     }
     // Thin coloured rows are saved without their height; the table's own has it.

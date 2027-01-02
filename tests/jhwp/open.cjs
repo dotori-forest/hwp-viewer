@@ -16,7 +16,7 @@ const header = `<hh:head ${NS}><hh:refList>
 <hh:charPr id="3" height="1000" textColor="#000000" shadeColor="none"><hh:italic/></hh:charPr></hh:charProperties>
 <hh:numberings><hh:numbering id="1"><hh:paraHead start="1" level="1" numFormat="DIGIT">^1.</hh:paraHead><hh:paraHead start="1" level="2" numFormat="HANGUL_SYLLABLE">^2)</hh:paraHead></hh:numbering></hh:numberings>
 <hh:bullets><hh:bullet id="1" char="&#xF06C;"/></hh:bullets>
-<hh:paraProperties><hh:paraPr id="0"><hh:align horizontal="JUSTIFY"/></hh:paraPr><hh:paraPr id="1"><hh:heading type="NUMBER" idRef="1" level="0"/></hh:paraPr><hh:paraPr id="2"><hh:heading type="NUMBER" idRef="1" level="1"/></hh:paraPr><hh:paraPr id="3"><hh:heading type="BULLET" idRef="1" level="0"/></hh:paraPr><hh:paraPr id="4"><hh:align horizontal="CENTER"/><hh:heading type="OUTLINE" idRef="0" level="0"/></hh:paraPr></hh:paraProperties>
+<hh:paraProperties><hh:paraPr id="0"><hh:align horizontal="JUSTIFY"/></hh:paraPr><hh:paraPr id="1"><hh:heading type="NUMBER" idRef="1" level="0"/></hh:paraPr><hh:paraPr id="2"><hh:heading type="NUMBER" idRef="1" level="1"/></hh:paraPr><hh:paraPr id="3"><hh:heading type="BULLET" idRef="1" level="0"/></hh:paraPr><hh:paraPr id="4"><hh:align horizontal="CENTER"/><hh:heading type="OUTLINE" idRef="0" level="0"/></hh:paraPr><hh:paraPr id="5"><hh:heading type="BULLET" idRef="0" level="0"/></hh:paraPr></hh:paraProperties>
 </hh:refList></hh:head>`;
 const run = (inner, char = 0) => `<hp:run charPrIDRef="${char}">${inner}</hp:run>`;
 const p = (inner, para = 0, char = 0) => `<hp:p paraPrIDRef="${para}">${inner.startsWith("<hp:run") ? inner : run(inner.startsWith("<") ? inner : `<hp:t>${inner}</hp:t>`, char)}</hp:p>`;
@@ -27,7 +27,7 @@ const link = (address, text) => `<hp:ctrl><hp:fieldBegin id="7" type="HYPERLINK"
 const body = [
   p("개요 제목", 4),
   p(table(1, 1, cell(0, 0, p("제목 상자")))),
-  p("첫째", 1), p("하나", 2), p("둘", 2), p("둘째", 1), p("다시", 2), p("점", 3),
+  p("첫째", 1), p("하나", 2), p("둘", 2), p("둘째", 1), p("다시", 2), p("점", 3), p("정의 없는 점", 5),
   p(run("<hp:t>보통 </hp:t>") + run("<hp:t>강조</hp:t>", 1) + run("<hp:t>위</hp:t>", 2) + run("<hp:t>Latin</hp:t>", 3)),
   p("<hp:t>남김<hp:deleteBegin Id=\"1\"/>지운글<hp:deleteEnd Id=\"1\"/> 추가<hp:insertBegin Id=\"2\"/>한글<hp:insertEnd Id=\"2\"/></hp:t>"),
   p(`<hp:compose circleType="SHAPE_RECTANGLE" composeText="7"/><hp:t>번 &#xF02B3; 끝</hp:t>`),
@@ -49,7 +49,7 @@ const pack = (sections, extra = {}) => zip({
 // A page with a text area 10000 wide and high, and paragraphs with saved line positions.
 const sheet = `<hp:secPr><hp:pagePr landscape="WIDELY" width="12000" height="12000"><hp:margin left="1000" right="1000" top="1000" bottom="1000" header="0" footer="0"/></hp:pagePr></hp:secPr>`;
 const placed = (inner, lines, more = "") => p(inner).replace("<hp:p ", `<hp:p ${more} `).replace(/<\/hp:p>$/, `<hp:linesegarray>${lines.map(([top, char = 0]) => `<hp:lineseg textpos="${char}" vertpos="${top}" vertsize="1000"/>`).join("")}</hp:linesegarray></hp:p>`);
-const tall = table(4, 1, ...[0, 1, 2, 3].map(r => cell(r, 0, p(`줄${r}`), { height: 3000 }))).replace(/<hp:tbl (.*?)><hp:pos treatAsChar="1"\/>/, `<hp:tbl $1 textWrap="TOP_AND_BOTTOM" pageBreak="CELL"><hp:sz width="9000" height="12000"/><hp:pos treatAsChar="0" vertRelTo="PARA" vertOffset="0"/>`);
+const tall = table(4, 1, ...[0, 1, 2, 3].map(r => cell(r, 0, p(`줄${r}`), { height: 3000 }).replace("</hp:tc>", `<hp:cellMargin top="2500" bottom="2500"/></hp:tc>`))).replace(/<hp:tbl (.*?)><hp:pos treatAsChar="1"\/>/, `<hp:tbl $1 textWrap="TOP_AND_BOTTOM" pageBreak="CELL"><hp:sz width="9000" height="12000"/><hp:pos treatAsChar="0" vertRelTo="PARA" vertOffset="0"/><hp:inMargin top="100" bottom="100"/>`); // the margins of these cells are not in use
 const backdrop = text => `<hp:container textWrap="BEHIND_TEXT"><hp:sz width="11000" height="11000"/><hp:pos treatAsChar="0" vertRelTo="PAPER"/><hp:rect><hp:drawText><hp:subList>${p(text)}</hp:subList></hp:drawText></hp:rect></hp:container>`;
 const paged = [
   placed(`${sheet}<hp:ctrl><hp:newNum num="5" numType="PAGE"/></hp:ctrl><hp:t>첫 쪽</hp:t>`, [[0]]),
@@ -92,7 +92,7 @@ for (let i = 0; i < 40; i++) deep = p(table(1, 1, cell(0, 0, deep)));
       return {
         text: root.textContent,
         heading: root.querySelector("h2")?.textContent,
-        box: line("제목 상자").parentElement.className,
+        box: line("제목 상자").closest(".jhwp-box")?.className ?? "",
         markers: all(".jhwp-marker").map(x => x.textContent.trim()).join(" "),
         strong: look(strong).fontWeight >= 700 && look(strong).fontStyle === "normal" && look([...line("보통").children].find(x => x.textContent === "Latin")).fontStyle === "italic" && /underline/.test(look(strong).textDecorationLine) && /line-through/.test(look(strong).textDecorationLine) && look(strong).color === "rgb(255, 0, 0)",
         plain: look(line("첫째")).textDecorationLine === "none" && !line("첫째").querySelector("[style*=line-through]"),
@@ -110,7 +110,7 @@ for (let i = 0; i < 40; i++) deep = p(table(1, 1, cell(0, 0, deep)));
       };
     });
     assert(is.heading === "개요 제목" && is.text.endsWith("둘째 구역"), "outline paragraphs are headings; sections follow in order");
-    assert(is.markers === "1. 가) 나) 2. 가) ●", `numbers count by level and start over, bullets use ordinary characters (${is.markers})`);
+    assert(is.markers === "1. 가) 나) 2. 가) ● ●", `numbers count by level and start over, bullets use ordinary characters, also undefined ones (${is.markers})`);
     assert(is.strong && is.plain && is.sup === "위", "bold, underline, strike, colour and superscript; \"3D\" is no strike; only Latin text is slanted");
     assert(!is.text.includes("지운글") && is.text.includes("남김 추가한글"), "text removed with change tracking is hidden, added text stays");
     assert(is.frames === "7,3", "characters in a frame, typed over or from Hangul's own font");

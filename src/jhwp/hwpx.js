@@ -321,7 +321,7 @@ function readSection(root, shapes, budget) {
       }
     };
     if (head && !(startedDeleted && !p.getElementsByTagNameNS("*", "deleteEnd").length)) {
-      const marker = head.kind === "BULLET" ? shapes.bullet.get(head.id)
+      const marker = head.kind === "BULLET" ? shapes.bullet.get(head.id) ?? "●" // not defined: Hangul's own
         : shapes.nextNumber(head.kind === "OUTLINE" ? outlineList : head.id, head.level);
       if (marker?.trim()) out.marker = marker.trim().replaceAll("\u00ad", "-"); // on its own it would be invisible
     }
@@ -448,12 +448,18 @@ function readSection(root, shapes, budget) {
       const vertical = { CENTER: "middle", BOTTOM: "bottom" }[inner?.getAttribute("vertAlign")];
       cells.push({
         row, col, rowSpan: Math.max(1, number(span, "rowSpan", 1)), colSpan: Math.max(1, number(span, "colSpan", 1)),
-        width: points(size, "width"), height: points(size, "height"),
+        width: points(size, "width"), height: points(size, "height"), ...roomOf(tc, el),
         ...(number(tc, "header") && { header: true }), ...(colour && { fill: colour }), ...(gradient && { gradient }), ...(borders && { borders }), ...(vertical && { vertical }),
         blocks: list(inner),
       });
     }
     return { type: "table", rows: number(el, "rowCnt"), cols: number(el, "colCnt"), cells, height: points(child(el, "sz"), "height"), inLine: inLine(el), ...placeOf(el) };
+  }
+
+  // Above and below the text of a cell.
+  function roomOf(tc, el) {
+    const margin = marginOf(tc, el);
+    return margin ? { above: points(margin, "top"), below: points(margin, "bottom") } : {};
   }
 
   // Where an object that text flows past stands.
@@ -544,6 +550,9 @@ function factsOf(p, page) {
   };
 }
 
+// A cell has the margins of its table unless it says that its own count.
+const marginOf = (tc, table) => (number(tc, "hasMargin") ? null : child(table, "inMargin")) ?? child(tc, "cellMargin");
+
 function tableFacts(el, page) {
   const pos = child(el, "pos");
   const inline = inLine(el);
@@ -557,7 +566,7 @@ function tableFacts(el, page) {
     if (at >= LIMITS.tableCells) continue;
     const row = rows[at] ??= { height: 0 };
     if (number(child(tc, "cellSpan"), "rowSpan", 1) > 1) continue;
-    const margin = child(tc, "cellMargin");
+    const margin = marginOf(tc, el);
     const edge = Math.max(0, long(margin, "top")) + Math.max(0, long(margin, "bottom"));
     const pieces = [edge];
     let last = -1;

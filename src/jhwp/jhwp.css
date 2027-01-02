@@ -49,6 +49,12 @@
 .jhwp-table td, .jhwp-table th { padding: .15em .35em; font-weight: inherit; text-align: left; vertical-align: top; }
 .jhwp-table .jhwp-blank { padding: 0; }
 
+/* On paper a cell holds its lines and nothing above the first or below the last, where
+   the line height would add half of its space. 1.2 is what the letters themselves need. */
+div.jhwp-cell { display: flow-root; }
+.jhwp-cell > .jhwp-p:first-child:not(:has(> .jhwp-picture)) { margin-top: min(0em, (1.2 - var(--jhwp-line, 1.6)) * .5em); }
+.jhwp-cell > .jhwp-p:last-child:not(:has(> .jhwp-picture)) { margin-bottom: min(0em, (1.2 - var(--jhwp-line, 1.6)) * .5em); }
+
 /* Memos stand under the sheet they belong to. */
 .jhwp-memo-mark, .jhwp-memo-number { padding: .1em .35em; border: 0; border-radius: 4px; background: #fff0b8; color: #6b4e00; font: inherit; font-size: 12px; line-height: 1.4; white-space: nowrap; }
 .jhwp-memo-mark { position: relative; margin: 0 .15em; vertical-align: .3em; text-indent: 0; }

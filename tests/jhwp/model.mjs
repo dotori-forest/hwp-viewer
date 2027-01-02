@@ -44,7 +44,11 @@ const formats = { DIGIT: [1, "1"], CIRCLED_DIGIT: [21, "㉑"], ROMAN_CAPITAL: [1
 for (const [format, [n, shown]] of Object.entries(formats)) assert.equal(formatNumber(n, format), shown, format);
 const count = createCounter([{ start: 3, format: "DIGIT", text: "제^1장" }, { start: 1, format: "HANGUL_SYLLABLE", text: "^1-^2." }]);
 assert.deepEqual([0, 1, 1, 0, 1].map(count), ["제3장", "3-가.", "3-나.", "제4장", "4-가."]);
-console.log("ok - automatic numbers");
+// As Hangul prints them: a list that begins with a deeper level has used the one above.
+const skipped = ["DIGIT", "HANGUL_SYLLABLE", "DIGIT"].map((format, i) => ({ start: 1, format, text: `^${i + 1}.` }));
+assert.deepEqual([2, 2, 1, 2, 1].map(createCounter(skipped)), ["1.", "2.", "나.", "1.", "다."]);
+assert.deepEqual([1, 0, 1].map(createCounter(skipped)), ["가.", "2.", "가."]);
+console.log("ok - automatic numbers, also after a skipped level");
 
 for (const good of ["https://example.com/a", "http://example.com/", "mailto:a@example.com", "tel:0212345678"]) assert.ok(safeAddress(good), good);
 for (const bad of ["javascript:alert(1)", " JavaScript:alert(1)", "java\nscript:alert(1)", "data:text/html,x", "file:///C:/x", "vbscript:x", "#x", ""]) assert.ok(!safeAddress(bad), bad);
