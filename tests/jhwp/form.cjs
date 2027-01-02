@@ -34,7 +34,7 @@ const row = (at, texts, height, fill, style) => texts.map((text, c) => cell(at, 
 const memo = (text, inner, author, date) => `<hp:ctrl><hp:fieldBegin id="77" type="MEMO" name="" editable="1" dirty="1" zorder="1" fieldid="623209829"><hp:parameters cnt="3" name=""><hp:integerParam name="Number">1</hp:integerParam><hp:stringParam name="Author">${author}</hp:stringParam><hp:stringParam name="CreateDateTime">${date}</hp:stringParam></hp:parameters><hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="TOP" linkListIDRef="0" linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0">${p(run(t(inner), 3))}</hp:subList></hp:fieldBegin></hp:ctrl>${t(text)}<hp:ctrl><hp:fieldEnd beginIDRef="77" fieldid="623209829"/></hp:ctrl>`;
 const page = `<hp:secPr id="" textDirection="HORIZONTAL" spaceColumns="1134" tabStop="8000" outlineShapeIDRef="0" memoShapeIDRef="0" textVerticalWidthHead="0" masterPageCnt="0"><hp:startNum pageStartsOn="BOTH" page="0" pic="0" tbl="0" equation="0"/><hp:pagePr landscape="WIDELY" width="59528" height="84186" gutterType="LEFT_ONLY"><hp:margin header="2834" footer="2834" gutter="0" left="5669" right="5669" top="4251" bottom="4251"/></hp:pagePr></hp:secPr>`;
 
-const body = [
+const body = empty => [
   p(run(page) + run(table(1, [cell(0, 0, 48180, 4000, p(run(t("2027년 시험용 비품 구매 요청서(안)"), 1), 1), 2)], 4000)), 1),
   p(""),
   p(run(t("작성일: 2027. 1. 4.(월)")), 4),
@@ -42,18 +42,18 @@ const body = [
   p(run(memo("○ (목적) ", "목적을 한 줄로 줄일 수 있는지 확인해 주세요.", "검토자", "2027-01-03T09:10:00Z")) + run(t("시험실에서 함께 쓰는 비품이 낡아 새로 구매하려는 것으로, 이 문장은 화면 폭에 맞춰 여러 줄로 흐르는지 보려고 길게 썼습니다.")), 2),
   p(run(t("○ ")) + run(t("(예산)"), 5) + run(t(" 총 1,250천원 이내에서 집행하며 ")) + run(t("세부 내역은 아래 표와 같습니다."), 6), 2),
   p(run(t("2. 구매 내역"), 2), 5),
-  p(run(table(6, [row(0, heads, 2400, 4, 4), row(1, ["1", "책상", "1,200×600", "2", "150,000", "높낮이 조절"], 2400, 3, 3), row(2, ["2", "의자", "일반형", "4", "80,000", ""], 2400, 3, 3), ...[3, 4, 5].map(r => row(r, ["", "", "", "", "", ""], 2400, 3, 3))], 14400))),
+  p(run(table(6, [row(0, heads, 2400, 4, 4), row(1, ["1", "책상", "1,200×600", "2", "150,000", "높낮이 조절"], 2400, 3, 3), row(2, ["2", "의자", "일반형", "4", "80,000", ""], 2400, 3, 3), ...Array.from({ length: empty }, (_, r) => row(r + 3, ["", "", "", "", "", ""], 1700, 3, 3))], 7200 + 1700 * empty))),
   p(""),
   p(run(t("붙임  견적서 1부.  끝."))),
 ].join("");
 
-const form = () => zip({
+const form = ({ empty = 3 } = {}) => zip({
   mimetype: "application/hwp+zip",
   "version.xml": `<?xml version="1.0" encoding="UTF-8"?><hv:HCFVersion xmlns:hv="http://www.hancom.co.kr/hwpml/2011/version" tagetApplication="WORDPROCESSOR" major="5" minor="1" micro="0" buildNumber="1" os="1" xmlVersion="1.4"/>`,
   "META-INF/container.xml": `<?xml version="1.0" encoding="UTF-8"?><ocf:container xmlns:ocf="urn:oasis:names:tc:opendocument:xmlns:container"><ocf:rootfiles><ocf:rootfile full-path="Contents/content.hpf" media-type="application/hwpml-package+xml"/></ocf:rootfiles></ocf:container>`,
   "Contents/content.hpf": `<?xml version="1.0" encoding="UTF-8"?><opf:package xmlns:opf="http://www.idpf.org/2007/opf/" version="" unique-identifier="" id=""><opf:metadata/><opf:manifest><opf:item id="header" href="Contents/header.xml" media-type="application/xml"/><opf:item id="section0" href="Contents/section0.xml" media-type="application/xml"/></opf:manifest><opf:spine><opf:itemref idref="header"/><opf:itemref idref="section0"/></opf:spine></opf:package>`,
   "Contents/header.xml": header,
-  "Contents/section0.xml": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><hs:sec ${NS}>${body}</hs:sec>`,
+  "Contents/section0.xml": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><hs:sec ${NS}>${body(empty)}</hs:sec>`,
 });
 
 module.exports = { form };

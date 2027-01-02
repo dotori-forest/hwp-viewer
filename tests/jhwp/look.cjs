@@ -22,7 +22,7 @@ const { form } = require("./form.cjs");
     page.on("request", r => /myeongjo/.test(r.url()) && fonts.push(r.url()));
     const open = async () => {
       await page.goto(server.url);
-      await page.setInputFiles("#fileInput", { name: "form.hwpx", mimeType: "application/octet-stream", buffer: form() });
+      await page.setInputFiles("#fileInput", { name: "form.hwpx", mimeType: "application/octet-stream", buffer: form({ empty: 9 }) });
       await page.waitForSelector("#reading:not([hidden])");
     };
     let blocked = true;
@@ -49,6 +49,30 @@ const { form } = require("./form.cjs");
     assert(is.serif && is.sans, "serif and gothic text are told apart");
     assert(!is.slanted, "brackets in Hangul text are not slanted alone");
     assert(is.table[0] <= 0 && parseFloat(is.table[1]) >= 12 && is.table[2] > .6 && is.table[3] !== "rgba(0, 0, 0, 0)" && is.fits, `six columns fit, empty rows keep their height (${is.table})`);
+
+    // Counted in the picture of the screen: WebKit says a line has a width and may draw none.
+    const grid = await page.evaluateHandle(() => document.querySelector(".jhwp-table"));
+    const shot = (await grid.screenshot()).toString("base64");
+    const drawn = await grid.evaluate(async (table, shot) => {
+      const img = new Image();
+      img.src = `data:image/png;base64,${shot}`;
+      await img.decode();
+      const canvas = Object.assign(document.createElement("canvas"), { width: img.width, height: img.height });
+      const context = canvas.getContext("2d");
+      context.drawImage(img, 0, 0);
+      const box = table.getBoundingClientRect(), last = table.rows[table.rows.length - 1].getBoundingClientRect(), cell = table.rows[0].cells[1].getBoundingClientRect();
+      const scale = img.width / box.width;
+      const count = (x, y, w, h) => {
+        const { data } = context.getImageData(Math.round(x * scale), Math.round(y * scale), Math.max(1, Math.round(w * scale)), Math.max(1, Math.round(h * scale)));
+        let lines = 0, dark = false;
+        for (let i = 0; i < data.length; i += 4) { const now = data[i] < 130; if (now && !dark) lines++; dark = now; }
+        return lines;
+      };
+      const empty = table.rows[3].getBoundingClientRect();
+      return { across: count(0, last.top + last.height / 2 - box.top, box.width, 0), down: count(cell.left + 6 - box.left, empty.top + 5 - box.top, 0, box.bottom - empty.top - 5), shape: box.height / box.width };
+    }, shot);
+    assert(drawn.across >= 6 && drawn.down >= 8, `the thin lines between cells are really drawn on a phone (${drawn.across} across, ${drawn.down} down)`);
+    assert(drawn.shape < .7, `a table with empty rows is not drawn out (${drawn.shape.toFixed(2)} of its width, .47 on paper)`);
 
     const memo = await page.evaluate(() => ({ mark: document.querySelector(".jhwp-p .jhwp-memo-mark")?.textContent, said: document.querySelector(".jhwp-page:last-child .jhwp-memos")?.textContent }));
     assert(memo.mark === "메모1" && memo.said === "메모1목적을 한 줄로 줄일 수 있는지 확인해 주세요.검토자 · 2027. 1. 3.", `a memo stands under its sheet, with its author and day (${memo.said})`);

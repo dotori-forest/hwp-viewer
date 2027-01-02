@@ -7,6 +7,7 @@ const MISSING = { equation: "수식", chart: "차트", ole: "지원하지 않는
 const NOTES = { footnote: "각주", endnote: "미주" };
 // Letters in a table are 15px, or smaller down to 12px when that makes it fit a phone.
 const PHONE = 29; // what fits across a phone then, in em
+const LEAST = 1.3; // em an empty row keeps, so that it still looks like one
 const LINE = 1.6; // line height where the document says nothing; also in jhwp.css
 
 const make = (tag, className, ...content) => {
@@ -286,9 +287,10 @@ export function render(doc, { scroller = null } = {}) {
     const paper = fill ?? look.paper;
     return { ...look, paper, ink: light(paper) < .22 ? "#ffffff" : undefined };
   }
-  // Lines as the document has them, at the scale of a phone.
+  // Lines as the document has them, at the scale of a phone. WebKit draws none at all
+  // between the cells of a table when they are .5px on a screen with three dots per px.
   const rule = ({ width, color, shape }) => {
-    const px = Math.max(.5, Math.round(width * 96 / 72 * .6 * 2) / 2);
+    const px = Math.max(1, Math.round(width * 96 / 72 * .6 * 2) / 2);
     return `${shape === "double" ? Math.max(3, px) : px}px ${shape ?? "solid"} ${color}`;
   };
   function lines(el, borders) {
@@ -326,10 +328,17 @@ export function render(doc, { scroller = null } = {}) {
     if (side === "center") el.style.marginRight = "auto";
   }
 
+  // A height on paper, made smaller along with the width; look.scale is the share of the
+  // width (in cqi) that one point has. Never more than it is next to letters of this size.
+  const tall = (points, base, { scale }, most) => {
+    const own = Math.min(points / base, most);
+    return scale && own > LEAST ? `clamp(${em(LEAST)}, ${Math.round(points * scale * 100) / 100}cqi, ${em(own)})` : em(own);
+  };
+
   function box(list, { fill, gradient, borders, height = 0, ...size }, look) {
     const el = make("div", "jhwp-box");
     dress(el, { fill, gradient, borders }, look);
-    if (height > look.base * 2) { el.classList.add("jhwp-tall"); el.style.minHeight = em(Math.min(height / look.base, 12)); }
+    if (height > look.base * 2) { el.classList.add("jhwp-tall"); el.style.minHeight = tall(height, look.base, look, 12); }
     place(el, size, measure(list, look.base).line * 1.06 + 1.6, look);
     const content = height > look.base * 2 ? el.appendChild(make("div")) : el;
     blocks(list, content, { ...inside(look, fill), width: size.width });
@@ -354,6 +363,7 @@ export function render(doc, { scroller = null } = {}) {
     const inner = title ? look : { ...look, table: true, base: sizes.table, fit: null };
     const widths = title ? natural : columnWidths(t, natural);
     const total = widths.reduce((sum, w) => sum + w, 0);
+    if (!title) inner.scale = 100 / width * Math.max(1, total / PHONE);
     const el = make("table", "jhwp-table");
     const group = make("colgroup");
     for (const w of widths) {
@@ -384,7 +394,7 @@ export function render(doc, { scroller = null } = {}) {
     const flat = heights.filter(h => !h).length;
     const rest = (t.height - heights.reduce((a, b) => a + b, 0)) / flat;
     if (flat && rest > 0 && rest < 20) heights.forEach((h, i) => { if (!h) heights[i] = rest; });
-    trs.forEach((tr, i) => { if (heights[i] > 0) tr.style.height = em(Math.min(heights[i] / inner.base, 14)); });
+    trs.forEach((tr, i) => { if (heights[i] > 0) tr.style.height = tall(heights[i], inner.base, title ? {} : inner, 14); });
     el.append(group, make("tbody", "", ...trs));
     const scroller = make("div", "jhwp-scroll", el);
     if (title) {
@@ -522,7 +532,8 @@ export function render(doc, { scroller = null } = {}) {
   for (const { from, to, list } of sheets) {
     const el = make("section", "jhwp-page");
     memos.here = [];
-    blocks(list, el, { ...body, width: widths.get(list[0]) });
+    const width = widths.get(list[0]);
+    blocks(list, el, { ...body, width, scale: width && 100 / width });
     if (memos.here.length) el.append(make("aside", "jhwp-memos", ...memos.here));
     if (numbers) {
       const label = `${numbers[from]}${to > from ? `–${numbers[to]}` : ""}쪽`;
