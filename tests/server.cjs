@@ -3,7 +3,7 @@ const fs = require("fs");
 const http = require("http");
 const path = require("path");
 
-const SITE = path.resolve(__dirname, "../dist/site");
+const SITE = path.resolve(process.env.SITE_DIR ?? path.join(__dirname, "../dist/site")); // another one to compare with
 const BASE = "/hwp-viewer/";
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".wasm": "application/wasm", ".woff2": "font/woff2", ".webmanifest": "application/manifest+json" };
 

@@ -3,6 +3,7 @@ import { JhwpError, LIMITS } from "./model.js";
 
 // The other engine may still recover something, and knows what to advise.
 const damaged = () => new JhwpError("파일이 손상되었거나 일부가 잘렸습니다.", { handOff: true });
+const tooLarge = () => new JhwpError("문서가 너무 커서 이 화면에서는 읽을 수 없습니다.");
 
 // { names, has(name), read(name) -> Promise<Uint8Array> }
 export function openZip(bytes) {
@@ -31,7 +32,7 @@ export function openZip(bytes) {
     throw error instanceof JhwpError ? error : damaged(); // reading past the end
   }
 
-  let room = LIMITS.unpackedBytes;
+  const room = { text: LIMITS.textBytes, pictures: LIMITS.pictureBytes };
   return {
     names: [...entries.keys()],
     has: name => entries.has(name),
@@ -39,10 +40,12 @@ export function openZip(bytes) {
       const entry = entries.get(name);
       if (!entry) throw damaged();
       const packed = bytes.subarray(entry.start, entry.start + entry.size);
-      if (entry.method === 0) return packed;
-      if (entry.method !== 8) throw damaged();
-      const data = await inflate(packed, "deflate-raw", room);
-      room -= data.length;
+      const kind = /(^|\/)BinData\//i.test(name) ? "pictures" : "text";
+      const most = kind === "text" ? room.text : Math.min(room.pictures, LIMITS.onePicture);
+      if (entry.method !== 0 && entry.method !== 8) throw damaged();
+      if (entry.method === 0 && packed.length > most) throw tooLarge();
+      const data = entry.method === 0 ? packed : await inflate(packed, "deflate-raw", most);
+      room[kind] -= data.length; // also what was stored as it is: many names can share the same bytes
       return data;
     },
   };
@@ -60,7 +63,7 @@ export async function inflate(packed, format, room) {
     size += step.value.length;
     if (size > room) {
       reader.cancel().catch(() => {});
-      throw new JhwpError("문서가 너무 커서 이 화면에서는 읽을 수 없습니다.");
+      throw tooLarge();
     }
     chunks.push(step.value);
   }

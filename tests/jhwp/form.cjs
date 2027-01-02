@@ -47,14 +47,16 @@ const body = empty => [
   p(run(t("붙임  견적서 1부.  끝."))),
 ].join("");
 
-const form = ({ empty = 3 } = {}) => zip({
+const form = ({ empty = 3 } = {}) => wrap(body(empty));
+const wrap = (inner, { head = header, files = {} } = {}) => zip({
   mimetype: "application/hwp+zip",
   "version.xml": `<?xml version="1.0" encoding="UTF-8"?><hv:HCFVersion xmlns:hv="http://www.hancom.co.kr/hwpml/2011/version" tagetApplication="WORDPROCESSOR" major="5" minor="1" micro="0" buildNumber="1" os="1" xmlVersion="1.4"/>`,
   "META-INF/container.xml": `<?xml version="1.0" encoding="UTF-8"?><ocf:container xmlns:ocf="urn:oasis:names:tc:opendocument:xmlns:container"><ocf:rootfiles><ocf:rootfile full-path="Contents/content.hpf" media-type="application/hwpml-package+xml"/></ocf:rootfiles></ocf:container>`,
   "Contents/content.hpf": `<?xml version="1.0" encoding="UTF-8"?><opf:package xmlns:opf="http://www.idpf.org/2007/opf/" version="" unique-identifier="" id=""><opf:metadata/><opf:manifest><opf:item id="header" href="Contents/header.xml" media-type="application/xml"/><opf:item id="section0" href="Contents/section0.xml" media-type="application/xml"/></opf:manifest><opf:spine><opf:itemref idref="header"/><opf:itemref idref="section0"/></opf:spine></opf:package>`,
-  "Contents/header.xml": header,
-  "Contents/section0.xml": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><hs:sec ${NS}>${body(empty)}</hs:sec>`,
+  "Contents/header.xml": head,
+  "Contents/section0.xml": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><hs:sec ${NS}>${inner}</hs:sec>`,
+  ...files,
 });
 
-module.exports = { form };
+module.exports = { form, wrap, header, parts: { p, run, t, table, cell, memo, page } };
 if (require.main === module) fs.writeFileSync(process.argv[2], form());

@@ -35,8 +35,7 @@ export async function open(bytes, { scroller } = {}) {
 }
 
 // The memos of a document for showing under pages that something else drew. Resolves to
-// { page, before, element }[] in reading order: the index of the page if jhwp knows it, or
-// its guess, the words the memo stands after, and the memo itself. Throws like open.
+// { text, pages, memos } of memos.js, or null when there are none. Throws like open.
 export async function memos(bytes) {
-  return await hasMemos(bytes) ? memosOf(await read(bytes)) : [];
+  return await hasMemos(bytes) ? memosOf(await read(bytes)) : null;
 }

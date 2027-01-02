@@ -1,5 +1,5 @@
 // HWPX (a ZIP of XML) -> the document model.
-import { createCounter } from "./numbering.js";
+import { createCounter, LEVELS } from "./numbering.js";
 import { JhwpError, LIMITS, TO_RIGHT } from "./model.js";
 import { findPages } from "./pages.js";
 import { openZip } from "./zip.js";
@@ -47,7 +47,7 @@ export async function readHwpx(bytes) {
   const files = await readPackage(zip, xml);
   if (!files.sections.length) throw new JhwpError("한글 문서가 아니거나 내용이 없습니다.", { handOff: true });
   const shapes = zip.has("Contents/header.xml") ? readHeader(await xml("Contents/header.xml")) : readHeader(null);
-  const budget = { cells: LIMITS.tableCells };
+  const budget = { cells: LIMITS.tableCells, grid: LIMITS.tableGrid };
   const sections = [];
   const measured = []; // what the saved line positions say, for finding pages
   for (const name of files.sections) {
@@ -154,7 +154,10 @@ function readHeader(root) {
   const lists = table("numberings", "numbering", el => {
     const levels = [];
     for (const head of children(el, "paraHead")) {
-      levels[number(head, "level", 1) - 1] = { start: number(head, "start", 1), format: head.getAttribute("numFormat"), text: head.textContent.trim() };
+      const level = number(head, "level", 1) - 1;
+      if (!(level >= 0 && level < LEVELS)) continue;
+      const start = Math.trunc(Math.min(Math.max(number(head, "start", 1), 0), LIMITS.numberStart));
+      levels[level] = { start, format: head.getAttribute("numFormat"), text: head.textContent.trim().slice(0, 100) };
     }
     return levels;
   });
@@ -303,10 +306,10 @@ function readSection(root, shapes, budget) {
     const out = [];
     for (const p of children(holder, "p")) {
       const top = depth === 0;
-      if (top) { facts.paragraphs.push(factsOf(p, facts)); spot = { at: 0, pieces: [] }; }
+      if (top) spot = { at: 0, pieces: [] };
       const { pieces } = spot ?? {};
       const read = paragraph(p);
-      if (top) spot = null;
+      if (top) { spot = null; facts.paragraphs.push(factsOf(p, facts)); } // after the limits were checked
       if (read && top) facts.places.set(read, { order: facts.paragraphs.length - 1, pieces });
       if (read) out.push(read);
     }
@@ -448,23 +451,32 @@ function readSection(root, shapes, budget) {
 
   function table(el) {
     const cells = [];
+    let rows = 0, columns = 0;
+    const tooLarge = () => new JhwpError("표가 너무 커서 이 화면에서는 읽을 수 없습니다.");
+    const count = (holder, name, least) => Math.max(least, Math.trunc(number(holder, name, least)));
     const zones = children(child(el, "cellzoneList"), "cellzone");
     for (const tc of children(el, "tr").flatMap(tr => children(tr, "tc"))) {
-      if (--budget.cells < 0) throw new JhwpError("표가 너무 커서 이 화면에서는 읽을 수 없습니다.");
+      if (--budget.cells < 0) throw tooLarge();
       const [at, span, size] = ["cellAddr", "cellSpan", "cellSz"].map(name => child(tc, name));
       const inner = child(tc, "subList");
-      const [row, col] = [number(at, "rowAddr"), number(at, "colAddr")];
+      const [row, col] = [count(at, "rowAddr", 0), count(at, "colAddr", 0)];
+      const [rowSpan, colSpan] = [count(span, "rowSpan", 1), count(span, "colSpan", 1)];
+      rows = Math.max(rows, row + 1); // a span that goes on below the last row is only cut
+      columns = Math.max(columns, col + colSpan);
+      if (rows > LIMITS.tableRows || columns > LIMITS.tableColumns) throw tooLarge();
       const { fill, gradient, borders } = shapes.border.get(tc.getAttribute("borderFillIDRef")) ?? {};
       const zone = fill ? null : zones.findLast(z => row >= number(z, "startRowAddr") && row <= number(z, "endRowAddr") && col >= number(z, "startColAddr") && col <= number(z, "endColAddr"));
       const colour = fill ?? shapes.border.get(zone?.getAttribute("borderFillIDRef"))?.fill;
       const vertical = { CENTER: "middle", BOTTOM: "bottom" }[inner?.getAttribute("vertAlign")];
       cells.push({
-        row, col, rowSpan: Math.max(1, number(span, "rowSpan", 1)), colSpan: Math.max(1, number(span, "colSpan", 1)),
+        row, col, rowSpan, colSpan,
         width: points(size, "width"), height: points(size, "height"), ...roomOf(tc, el),
         ...(number(tc, "header") && { header: true }), ...(colour && { fill: colour }), ...(gradient && { gradient }), ...(borders && { borders }), ...(vertical && { vertical }),
         blocks: list(inner),
       });
     }
+    budget.grid -= rows * columns;
+    if (budget.grid < 0) throw tooLarge();
     return { type: "table", rows: number(el, "rowCnt"), cols: number(el, "colCnt"), cells, height: points(child(el, "sz"), "height"), inLine: inLine(el), ...placeOf(el) };
   }
 
@@ -587,7 +599,7 @@ function tableFacts(el, page) {
   const rows = [];
   for (const tc of children(el, "tr").flatMap(tr => children(tr, "tc"))) {
     const at = number(child(tc, "cellAddr"), "rowAddr");
-    if (at >= LIMITS.tableCells) continue;
+    if (!(at >= 0 && at < LIMITS.tableRows)) continue;
     const row = rows[at] ??= { height: 0 };
     if (number(child(tc, "cellSpan"), "rowSpan", 1) > 1) continue;
     const margin = marginOf(tc, el);

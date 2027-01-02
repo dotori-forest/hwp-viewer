@@ -14,7 +14,9 @@ globalThis.measureTextWidth = (font, text) => {
   return ctx.measureText(text).width;
 };
 
+const ENGINE = "../vendor/rhwp/rhwp.js";
 let engine = null;
+let crashes = 0;
 let progress = 0;
 let onProgress = () => {};
 const setProgress = value => { progress = value; onProgress(value); };
@@ -23,7 +25,7 @@ const setProgress = value => { progress = value; onProgress(value); };
 export function loadEngine() {
   engine ??= (async () => {
     const [rhwp, response] = await Promise.all([
-      import("../vendor/rhwp/rhwp.js"),
+      import(crashes ? `${ENGINE}#${crashes}` : ENGINE), // another address is another instance
       fetch(new URL("../vendor/rhwp/rhwp_bg.wasm", import.meta.url)),
     ]);
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -47,6 +49,31 @@ export function loadEngine() {
     throw error;
   });
   return engine;
+}
+
+// A crash inside the engine can leave it in a state in which nothing works any more, not
+// even letting go of a document. The next document then gets a new one.
+function guarded(rhwp, run) {
+  try {
+    return run();
+  } catch (error) {
+    if (error instanceof WebAssembly.RuntimeError || error instanceof RangeError || /unsafe aliasing|take ownership/.test(messageOf(error))) retire(rhwp);
+    throw error;
+  }
+}
+
+function retire(rhwp) {
+  const was = engine;
+  was?.then(loaded => {
+    if (loaded !== rhwp || engine !== was) return;
+    engine = null;
+    crashes++;
+  });
+}
+
+// The document goes in any case; a crashed engine only cannot say so.
+function release(rhwp, doc) {
+  try { guarded(rhwp, () => doc.free()); } catch (error) { console.warn("free", error); }
 }
 
 export function watchProgress(callback) {
@@ -77,7 +104,7 @@ export async function openHwp(bytes, name, askPassword) {
   }
   let doc;
   try {
-    doc = new rhwp.HwpDocument(bytes);
+    doc = guarded(rhwp, () => new rhwp.HwpDocument(bytes));
   } catch (error) {
     const text = messageOf(error);
     if (isCutOffZip(bytes)) throw new DocumentError(DAMAGED, { cause: error });
@@ -91,10 +118,10 @@ export async function openHwp(bytes, name, askPassword) {
     if (!doc) return null;
   }
   try {
-    const pageCount = doc.pageCount();
+    const pageCount = guarded(rhwp, () => doc.pageCount());
     if (!pageCount) throw new Error("no pages");
     const sizes = Array.from({ length: pageCount }, (_, i) => {
-      const { width, height, pageNumber, bodyLeft, bodyRight, headerArea, footerArea } = JSON.parse(doc.getPageInfo(i));
+      const { width, height, pageNumber, bodyLeft, bodyRight, headerArea, footerArea } = JSON.parse(guarded(rhwp, () => doc.getPageInfo(i)));
       return { width, height, pageNumber, frame: textFrame(width, height, bodyLeft, bodyRight, headerArea, footerArea) };
     });
     return {
@@ -102,11 +129,11 @@ export async function openHwp(bytes, name, askPassword) {
       pageCount,
       pageSize: i => sizes[i],
       numbers: sizes.map(({ pageNumber }, i) => pageNumber || i + 1), // as printed
-      renderSvg: i => doc.renderPageSvg(i),
-      destroy: () => doc.free(),
+      renderSvg: i => guarded(rhwp, () => doc.renderPageSvg(i)),
+      destroy: () => release(rhwp, doc),
     };
   } catch (error) {
-    doc.free();
+    release(rhwp, doc);
     throw new DocumentError("한글 문서의 쪽을 그릴 수 없습니다.", { cause: error });
   }
 }
@@ -128,7 +155,7 @@ async function openWithPassword(rhwp, bytes, name, askPassword) {
     const password = await askPassword({ name, retry });
     if (password === null) return null;
     try {
-      return rhwp.HwpDocument.openWithPassword(bytes, password);
+      return guarded(rhwp, () => rhwp.HwpDocument.openWithPassword(bytes, password));
     } catch (error) {
       if (!messageOf(error).includes("비밀번호가 일치하지 않")) {
         throw new DocumentError("암호가 걸린 한글 문서를 열 수 없습니다. 지원하지 않는 암호화 방식일 수 있습니다.", { cause: error });

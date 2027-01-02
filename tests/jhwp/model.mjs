@@ -8,6 +8,7 @@ import { findPages } from "../../src/jhwp/pages.js";
 import { createCounter, formatNumber } from "../../src/jhwp/numbering.js";
 import { inflate, openZip } from "../../src/jhwp/zip.js";
 import { deflateRawSync } from "node:zlib";
+import { findPlaces } from "../../src/memoPlaces.js";
 import { parseXml } from "./hwpx-reference.mjs";
 
 const line = s => paragraph([text(s)]);
@@ -49,6 +50,30 @@ const skipped = ["DIGIT", "HANGUL_SYLLABLE", "DIGIT"].map((format, i) => ({ star
 assert.deepEqual([2, 2, 1, 2, 1].map(createCounter(skipped)), ["1.", "2.", "나.", "1.", "다."]);
 assert.deepEqual([1, 0, 1].map(createCounter(skipped)), ["가.", "2.", "가."]);
 console.log("ok - automatic numbers, also after a skipped level");
+for (const format of Object.keys(formats)) assert.ok(formatNumber(2e12, format).length < 20, format);
+assert.equal(formatNumber(3999, "ROMAN_CAPITAL"), "MMMCMXCIX");
+console.log("ok - huge numbers are written as digits");
+
+// Pages as another engine draws them, and memos as jhwp finds them: [words before, page].
+const places = (drawn, marks, pages = null) => {
+  const text = drawn.body.join("").replace(/\s/g, "");
+  const memos = marks.map(([words, page = null, nth = 0]) => {
+    let at = -1;
+    for (let i = 0; i <= nth; i++) at = text.indexOf(words, at + 1);
+    return { page, start: at, at: at + words.length, end: at + words.length };
+  });
+  return [...findPlaces({ text, pages, memos }, drawn.body.length, i => `${drawn.top ?? ""}${drawn.body[i]}`)].filter(Boolean).map(([, page]) => page);
+};
+const body = Array.from({ length: 60 }, (_, i) => `${"가나다라마바사아자차"[i % 10]}${i + 100} 글 ${[2, 30, 50].includes(i) ? "담당자 확인" : ""}`);
+assert.deepEqual(places({ body }, [["타", null]].slice(1)), []);
+assert.deepEqual(places({ body }, [["마144글"], ["바155글"]]), [44, 55]); // far from any guess
+assert.deepEqual(places({ body }, [["담당자확인", null, 2], ["담당자확인", null, 1]]), [50, 30]); // the same words on three pages
+assert.deepEqual(places({ body, top: "담당자 확인" }, [["마144글"]]), [44]);
+const same = Array.from({ length: 5 }, () => "확인");
+assert.deepEqual(places({ body: same, top: "확인" }, [["확인", null, 3]]), [null]); // nobody can tell
+assert.deepEqual(places({ body: same, top: "확인" }, [["확인", 3, 3]], 5), [3]); // the file does
+assert.deepEqual(places({ body }, [["마144글", 41]], 57), [44]); // the other engine has more pages
+console.log("ok - the page of a memo, or none rather than a wrong one");
 
 for (const good of ["https://example.com/a", "http://example.com/", "mailto:a@example.com", "tel:0212345678"]) assert.ok(safeAddress(good), good);
 for (const bad of ["javascript:alert(1)", " JavaScript:alert(1)", "java\nscript:alert(1)", "data:text/html,x", "file:///C:/x", "vbscript:x", "#x", ""]) assert.ok(!safeAddress(bad), bad);

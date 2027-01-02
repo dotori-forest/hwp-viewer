@@ -37,7 +37,8 @@ ihwp:파일이름
 | `src/hwpDocument.js` | 엔진 불러오기, 문서와 암호 문서 열기 |
 | `src/jhwp/` | 읽기 전용 JS 엔진 jhwp([계획](docs/jhwp-plan.md), [1단계 결과](docs/jhwp-stage1.md), [모양](docs/jhwp-look.md)). HWPX의 "크게 읽기"와 메모를 맡는다. 기본 화면은 rhwp가 그린다 |
 | `src/clipboardPayload.js` | 단축어가 복사한 텍스트 해석 |
-| `src/safeSvg.js` | 문서에서 나온 쪽 그림에서 실행 요소와 외부 참조 제거 |
+| `src/safeSvg.js` | 문서에서 나온 쪽 그림에 허용한 태그와 속성만 남김 |
+| `src/memoPlaces.js` | 메모가 어느 쪽의 것인지 찾기 |
 | `src/passwordDialog.js` | 비밀번호 입력 창 |
 | `sw.js` | 뷰어 파일을 기기에 보관(문서는 보관하지 않음) |
 | `guide.html`, `privacy.html` | 단축어 안내, 개인정보처리방침 |

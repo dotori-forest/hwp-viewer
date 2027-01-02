@@ -9,7 +9,10 @@ const STAND_IN = `
 export class JhwpError extends Error { handOff = false; }
 export async function memos(bytes) {
   if (window.quiet) throw Object.assign(new JhwpError("암호"), { handOff: true });
-  return (window.memos ?? []).map(([page, before]) => ({ page, before, element: Object.assign(document.createElement("p"), { className: "jhwp-memo", textContent: "메모 글" }) }));
+  if (!window.memos) return null;
+  const element = () => Object.assign(document.createElement("p"), { className: "jhwp-memo", textContent: "메모 글" });
+  const text = window.memos.map(([, before]) => before).join("");
+  return { text, pages: 12, memos: window.memos.map(([page, before]) => ({ page, start: text.indexOf(before), at: text.indexOf(before) + before.length, end: text.indexOf(before) + before.length, element: element() })) };
 }
 export const canOpen = bytes => bytes[0] === 0x50;
 export async function open(bytes) {
@@ -51,11 +54,12 @@ export async function open(bytes) {
     const PAGES = 12;
 
     await page.goto(server.url);
-    await page.evaluate(() => { window.memos = [[0, "3쪽 휴가 신청서"], [4, "없는 글"], [5, ""]]; });
+    await page.evaluate(() => { window.memos = [[0, "3쪽휴가신청서"], [4, "없는글"], [5, ""]]; });
     await pick("신청서.hwpx", even);
     await original();
     await ready();
     assert(await page.isVisible("#readingBtn") && await page.isVisible("#zoomIn") && !await page.isVisible("#originalBtn") && !await page.isVisible("#reading"), "a document opens in the original look, large letters one tap away");
+    await page.waitForFunction(() => document.querySelectorAll(".page-memos").length === 3);
     const under = await page.evaluate(() => [...document.querySelectorAll(".page-memos")].map(m => [Number(m.previousElementSibling.dataset.index), m.children.length]));
     assert(JSON.stringify(under) === "[[2,1],[4,1],[5,1]]", `memos stand under the page that has their words, or where jhwp expects them ${JSON.stringify(under)}`);
 
@@ -118,12 +122,9 @@ export async function open(bytes) {
     await original();
     await ready();
     await page.tap("#readingBtn");
-    await page.waitForSelector("#tryOriginalBtn:not([hidden])");
-    assert((await page.textContent("#message")).startsWith("이 문서는 읽을 수 없습니다.") && await page.isVisible("#empty"), "a document jhwp cannot open says why and offers the original look");
-    await page.tap("#tryOriginalBtn");
-    await original();
-    assert(await page.textContent("#docName") === "고장.hwpx" && !await page.isVisible("#tryOriginalBtn"), "the offer opens it");
+    await page.waitForSelector("#toast:not([hidden])");
     await ready();
+    assert((await page.textContent("#toast")) === "크게 읽기로 열지 못했습니다. 이 문서는 읽을 수 없습니다." && await page.isVisible(".page svg") && await page.isVisible("#readingBtn") && await page.textContent("#docName") === "고장.hwpx", "when large letters fail the original look stays, with the reason");
     await page.tap("#closeDocBtn");
 
     await pick("신청서.hwp", samples.hwp);
@@ -145,7 +146,8 @@ export async function open(bytes) {
     await pick("암호.hwpx", even);
     await original();
     await ready();
-    assert(!await page.isVisible("#readingBtn") && !await page.isVisible("#reading"), "what jhwp hands off has no large letters");
+    await page.waitForSelector("#readingBtn", { state: "hidden" });
+    assert(!await page.isVisible("#reading"), "what jhwp hands off has no large letters");
     assert(!errors.length, `no console errors ${errors.join(" | ")}`);
 
     // Without the engine, as on a first visit that loses the network

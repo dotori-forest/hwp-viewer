@@ -36,8 +36,15 @@
 
 // A document that goes past these is refused instead of freezing the phone.
 export const LIMITS = {
-  unpackedBytes: 512 * 1024 * 1024,
+  // Several times what the largest of 2,400 real documents has (14MB of text, 185MB of pictures).
+  textBytes: 64 * 1024 * 1024,
+  pictureBytes: 512 * 1024 * 1024,
+  onePicture: 128 * 1024 * 1024,
   tableCells: 200_000, // in one document
+  tableGrid: 2_000_000, // rows times columns, of all its tables
+  tableRows: 20_000,
+  tableColumns: 1000,
+  numberStart: 1_000_000,
   depth: 32, // tables and text boxes inside each other
 };
 

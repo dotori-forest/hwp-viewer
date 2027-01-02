@@ -14,6 +14,8 @@ function roman(n) {
   return out;
 }
 
+const SIGNS = 3999; // past this, Roman numbers and repeated letters are only digits
+const upTo = (most, format) => n => (n <= most ? format(n) : String(n));
 const letters = n => String.fromCharCode(65 + ((n - 1) % 26)).repeat(Math.ceil(n / 26));
 
 // 21 -> 二十一 with the ten digits and 십, 백, 천 of the given script.
@@ -28,10 +30,10 @@ function reading(n, digits, units) {
 const FORMATS = {
   DIGIT: String,
   CIRCLED_DIGIT: n => code(0x2460, 20, n) ?? code(0x3251, 15, n - 20) ?? code(0x32b1, 15, n - 35),
-  ROMAN_CAPITAL: roman,
-  ROMAN_SMALL: n => roman(n).toLowerCase(),
-  LATIN_CAPITAL: letters,
-  LATIN_SMALL: n => letters(n).toLowerCase(),
+  ROMAN_CAPITAL: upTo(SIGNS, roman),
+  ROMAN_SMALL: upTo(SIGNS, n => roman(n).toLowerCase()),
+  LATIN_CAPITAL: upTo(SIGNS, letters),
+  LATIN_SMALL: upTo(SIGNS, n => letters(n).toLowerCase()),
   CIRCLED_LATIN_CAPITAL: n => code(0x24b6, 26, n),
   CIRCLED_LATIN_SMALL: n => code(0x24d0, 26, n),
   HANGUL_SYLLABLE: n => from(SYLLABLES, n),
@@ -47,6 +49,7 @@ export const formatNumber = (n, format) => (n >= 1 ? (FORMATS[format] ?? String)
 
 // One list definition and how far it has counted. levels: { start, format, text }[],
 // text being a template in which ^1 … ^9 stand for the number of that level.
+export const LEVELS = 10;
 export function createCounter(levels) {
   const counts = [];
   return level => {

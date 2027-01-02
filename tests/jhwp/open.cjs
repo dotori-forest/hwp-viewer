@@ -158,7 +158,7 @@ for (let i = 0; i < 40; i++) deep = p(table(1, 1, cell(0, 0, deep)));
 
     await page.tap("#closeDocBtn");
     await pick("깊음.hwpx", pack([deep]));
-    assert(await page.isVisible("#empty") && (await page.textContent("#message")).includes("문제가 생겼습니다"), "a document neither can open leads back to the start screen with a message");
+    assert(await page.isVisible("#empty") && (await page.textContent("#message")).includes("한글 문서"), "a document neither can open leads back to the start screen with a message");
     const why = await page.evaluate(async bytes => {
       const jhwp = await import(performance.getEntriesByType("resource").find(e => e.name.includes("/src/jhwp/index.js")).name);
       return jhwp.open(new Uint8Array(bytes)).then(() => "", error => error.message);

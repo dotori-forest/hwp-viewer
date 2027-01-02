@@ -37,8 +37,9 @@ self.addEventListener("message", event => {
 self.addEventListener("fetch", event => {
   const { request } = event;
   if (request.method !== "GET") return;
-  if (assetUrls.has(request.url) || engineUrls.has(request.url)) {
-    event.respondWith(caches.match(request.url).then(hit => hit ?? fetch(request)));
+  const address = request.url.split("#")[0]; // what follows # only asks for another instance of a script
+  if (assetUrls.has(address) || engineUrls.has(address)) {
+    event.respondWith(caches.match(address).then(hit => hit ?? fetch(request)));
   } else if (request.mode === "navigate") {
     const { origin, pathname } = new URL(request.url);
     // "no-cache" asks the server first, so a new version shows on the next visit.
